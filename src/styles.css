@@ -258,6 +258,23 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .rung-h .note:focus, .fld select:focus, .fld input:focus, #cmd:focus { border-color: var(--ring); outline-color: var(--ring); }
 dialog { border-color: var(--border); border-radius: calc(var(--radius) + 4px); background: var(--card); box-shadow: 0 16px 48px rgb(15 23 42 / 24%); }
 dialog::backdrop { background: rgb(8 14 20 / 58%); }
+#ilDialog { width: min(620px, calc(100vw - 32px)); }
+#ilInput {
+  width: 100%;
+  min-height: 220px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--foreground);
+  font: 500 14px/1.55 var(--mono);
+  resize: vertical;
+}
+#ilInput:focus {
+  border-color: var(--ring);
+  outline: none;
+  box-shadow: 0 0 0 2px var(--sel-bg);
+}
 
 @media (max-width: 600px) {
   .app { gap: 16px; padding-top: 22px; padding-bottom: 36px; }

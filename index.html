@@ -291,10 +291,12 @@ dialog::backdrop{background:rgba(8,14,20,.55)}
   <details class="help">
     <summary>사용법 · 명령어 · 단축키</summary>
     <ul>
-      <li><b>명령어 입력</b> 입력 창에 <kbd>LD X0</kbd> 처럼 쓰고 Enter를 누릅니다. 창은 열린 채로 다음 명령어를 받고, Esc로 닫습니다. <kbd>LD</kbd>/<kbd>LDI</kbd> 첫 접점, <kbd>AND</kbd>/<kbd>ANI</kbd> 직렬, <kbd>OR</kbd>/<kbd>ORI</kbd> 병렬, <kbd>OUT</kbd>/<kbd>SET</kbd>/<kbd>RST</kbd> 출력. 타이머와 카운터는 <kbd>OUT T0 K30</kbd>(3초), <kbd>OUT C0 K5</kbd>(5회)처럼 입력합니다.</li>
-      <li>주소 범위는 입력 <kbd>X0~X7</kbd>, 출력 <kbd>Y0~Y15</kbd>, 내부 릴레이 <kbd>M0~M15</kbd>, 타이머 <kbd>T0~T15</kbd>, 카운터 <kbd>C0~C15</kbd>입니다.</li>
-      <li><b>직렬끼리 병렬 연결</b> 먼저 <kbd>LD X0</kbd> → <kbd>AND X1</kbd>으로 위쪽 회로를 만들고, <kbd>LD X2</kbd> → <kbd>AND X3</kbd>으로 아래쪽 가지를 만든 뒤 <kbd>ORB</kbd>로 합칩니다. 이어서 <kbd>OUT Y0</kbd>을 입력하면 한 출력으로 모입니다. 접점 하나만 병렬로 붙일 때는 <kbd>OR Y0</kbd>(지금까지의 회로 전체와 병렬)을 씁니다.</li>
-      <li><b>행 추가</b> <kbd>⌘</kbd> 또는 <kbd>Ctrl</kbd> + <kbd>Enter</kbd>로 현재 행 아래에 빈 행을 만들고, 바로 명령어를 이어서 입력합니다. 예: <kbd>LD X0</kbd> → <kbd>OR Y0</kbd> → <kbd>ANI X1</kbd> → <kbd>OUT Y0</kbd>.</li>
+      <li><b>명령어 입력</b> 입력 창에 <kbd>LD X0</kbd> 처럼 쓰고 Enter를 누릅니다. 창은 열린 채로 다음 명령어를 받고, Esc로 닫습니다. <kbd>LD</kbd>/<kbd>LDI</kbd>/<kbd>LDP</kbd>/<kbd>LDF</kbd> 첫 접점, <kbd>AND</kbd>/<kbd>ANI</kbd>/<kbd>ANDP</kbd>/<kbd>ANDF</kbd> 직렬, <kbd>OR</kbd>/<kbd>ORI</kbd>/<kbd>ORP</kbd>/<kbd>ORF</kbd> 병렬, <kbd>OUT</kbd>/<kbd>SET</kbd>/<kbd>RST</kbd>/<kbd>PLS</kbd>/<kbd>PLF</kbd> 출력. 타이머와 카운터는 <kbd>OUT T0 K30</kbd>(3초), <kbd>OUT C0 K5</kbd>(5회)처럼 입력합니다.</li>
+      <li><b>상승·하강 엣지</b> <kbd>LDP</kbd>/<kbd>ANDP</kbd>/<kbd>ORP</kbd>(↑)는 신호가 OFF→ON으로 바뀌는 1스캔만 닫히고, <kbd>LDF</kbd>/<kbd>ANDF</kbd>/<kbd>ORF</kbd>(↓)는 ON→OFF로 바뀌는 1스캔만 닫힙니다. 출력 코일 <kbd>PLS</kbd>/<kbd>PLF</kbd>도 사용할 수 있습니다.</li>
+      <li>주소 범위는 입력 <kbd>X0~X7</kbd>, 출력 <kbd>Y20~Y29</kbd>, 내부 릴레이 <kbd>M0~M15</kbd>, 타이머 <kbd>T0~T15</kbd>, 카운터 <kbd>C0~C15</kbd>입니다.</li>
+      <li><b>직렬끼리 병렬 연결</b> 먼저 <kbd>LD X0</kbd> → <kbd>AND X1</kbd>으로 위쪽 회로를 만들고, <kbd>LD X2</kbd> → <kbd>AND X3</kbd>으로 아래쪽 가지를 만든 뒤 <kbd>ORB</kbd>로 합칩니다. 이어서 <kbd>OUT Y20</kbd>을 입력하면 한 출력으로 모입니다. 접점 하나만 병렬로 붙일 때는 <kbd>OR Y20</kbd>(지금까지의 회로 전체와 병렬)을 씁니다.</li>
+      <li><b>명령어 리스트로 래더 작성</b> “리스트로 래더 작성” 버튼을 눌러 여러 줄의 명령어 리스트(<kbd>LD</kbd>, <kbd>AND</kbd>, <kbd>OR</kbd>, <kbd>ORB</kbd>, <kbd>ANB</kbd>, <kbd>LDP</kbd>/<kbd>LDF</kbd>, <kbd>OUT</kbd> 등)를 붙여넣으면 래더가 자동으로 생성됩니다.</li>
+      <li><b>행 추가</b> <kbd>⌘</kbd> 또는 <kbd>Ctrl</kbd> + <kbd>Enter</kbd>로 현재 행 아래에 빈 행을 만들고, 바로 명령어를 이어서 입력합니다. 예: <kbd>LD X0</kbd> → <kbd>OR Y20</kbd> → <kbd>ANI X1</kbd> → <kbd>OUT Y20</kbd>.</li>
       <li><b>이동·수정</b> 방향키로 커서를 옮기고, 접점 위에서 Enter(또는 더블클릭)를 누르면 입력 창에 명령어가 채워져 그 자리를 수정합니다. <kbd>Delete</kbd> 삭제, <kbd>⌘/Ctrl</kbd> + <kbd>Backspace</kbd> 현재 행 삭제. 커서가 래더 위에 있을 때 영문자를 치면 입력 창이 열립니다.</li>
       <li><b>되돌리기</b> <kbd>⌘/Ctrl</kbd> + <kbd>Z</kbd>로 되돌리고, <kbd>⌘/Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd>(또는 <kbd>Ctrl</kbd> + <kbd>Y</kbd>)로 다시 실행합니다. 입력 창이 비어 있을 때도 동작합니다.</li>
       <li><b>저장</b> 편집 내용은 이 브라우저에 자동 저장됩니다. “파일로 저장”으로 .json 파일을 보관하고 “파일 열기”로 다시 불러올 수 있습니다.</li>
@@ -318,6 +320,7 @@ dialog::backdrop{background:rgba(8,14,20,.55)}
           <button type="button" class="btn sm" id="bUndo" disabled title="되돌리기 (⌘/Ctrl+Z)">되돌리기</button>
           <button type="button" class="btn sm" id="bRedo" disabled title="다시 실행 (⌘/Ctrl+Shift+Z)">다시 실행</button>
           <button type="button" class="btn sm" id="bInput" title="명령어 입력 창 열기">명령어 입력</button>
+          <button type="button" class="btn sm" id="bImportILTop" title="명령어 리스트를 붙여넣어 래더 자동 작성">리스트로 작성</button>
           <button type="button" class="btn sm" id="bEditSel" title="선택한 칸 수정 (Enter)">수정</button>
           <button type="button" class="btn sm danger" id="bDelSel" title="선택한 칸 삭제 (Delete)">삭제</button>
           <button type="button" class="btn sm" id="bAddRung" title="맨 아래에 빈 행 추가 (⌘/Ctrl+Enter는 현재 행 아래)">+ 행 추가</button>
@@ -327,7 +330,7 @@ dialog::backdrop{background:rgba(8,14,20,.55)}
       <div id="rungs"></div>
     </section>
     <section class="panel io outputs" aria-label="출력 단자">
-      <div class="ph"><h2>출력 단자</h2><span class="sub">Y0–Y15</span></div>
+      <div class="ph"><h2>출력 단자</h2><span class="sub">Y20–Y29</span></div>
       <div class="sec"><div class="tiles" id="yout"></div></div>
     </section>
   </main>
@@ -366,7 +369,10 @@ dialog::backdrop{background:rgba(8,14,20,.55)}
   <section class="panel" aria-label="명령어 리스트">
     <div class="ph">
       <h2>명령어 리스트 <span class="sub">래더를 GX Works2의 리스트 표시처럼 보여 줍니다</span></h2>
-      <button type="button" class="btn sm" id="bCopyIL">리스트 복사</button>
+      <div class="acts">
+        <button type="button" class="btn sm pri" id="bImportIL">리스트로 래더 작성</button>
+        <button type="button" class="btn sm" id="bCopyIL">리스트 복사</button>
+      </div>
     </div>
     <div class="il" id="il"></div>
   </section>
@@ -378,8 +384,25 @@ dialog::backdrop{background:rgba(8,14,20,.55)}
     <input id="cmd" type="text" spellcheck="false" autocapitalize="characters" aria-label="입력">
     <p class="dmsg" id="dlgMsg" aria-live="polite"></p>
     <p class="dnote" id="dlgHint"></p>
-    <p class="dnote" id="dlgRef">LD/LDI 첫 접점 · AND/ANI 직렬 · OR/ORI 병렬 · LD…ORB 직렬 가지 병렬 · OUT/SET/RST 출력 · 타이머 <kbd>OUT T0 K30</kbd> · 카운터 <kbd>OUT C0 K5</kbd> · 새 행 <kbd>⌘/Ctrl</kbd>+<kbd>Enter</kbd> · 닫기 <kbd>Esc</kbd></p>
+    <p class="dnote" id="dlgRef">LD/LDI/LDP/LDF 첫 접점 · AND/ANI/ANDP/ANDF 직렬 · OR/ORI/ORP/ORF 병렬 · LD…ORB 직렬 가지 병렬 · OUT/SET/RST/PLS/PLF 출력 · 타이머 <kbd>OUT T0 K30</kbd> · 카운터 <kbd>OUT C0 K5</kbd> · 새 행 <kbd>⌘/Ctrl</kbd>+<kbd>Enter</kbd> · 닫기 <kbd>Esc</kbd></p>
     <div class="dbtns"><button type="button" class="btn" id="dlgCancel">닫기</button><button type="submit" class="btn pri" id="dlgOk">입력</button></div>
+  </form>
+</dialog>
+
+<dialog id="ilDialog" aria-labelledby="ilDlgTitle">
+  <form class="dform" id="ilForm" autocomplete="off">
+    <div class="dh">
+      <h3 id="ilDlgTitle">명령어 리스트로 래더 작성</h3>
+      <button type="button" class="btn sm" id="bLoadCurIL">현재 리스트 불러오기</button>
+    </div>
+    <p class="dnote">GX Works2 형식의 명령어 리스트를 한 줄에 하나씩 입력하세요. 주석(<kbd>;</kbd>), 스텝 번호, <kbd>END</kbd>를 포함해도 됩니다.</p>
+    <textarea id="ilInput" rows="12" spellcheck="false" aria-label="명령어 리스트 입력" placeholder="; 자기유지 회로&#10;LD X0&#10;OR Y20&#10;ANI X1&#10;OUT Y20&#10;; 상승엣지 출력&#10;LDP X2&#10;SET Y21&#10;END"></textarea>
+    <p class="dmsg" id="ilMsg" aria-live="polite"></p>
+    <p class="dnote">지원 명령어: LD/LDI/LDP/LDF · AND/ANI/ANDP/ANDF · OR/ORI/ORP/ORF · ORB · ANB · OUT/SET/RST/PLS/PLF · 출력 범위 <kbd>Y20~Y29</kbd></p>
+    <div class="dbtns">
+      <button type="button" class="btn" id="ilCancel">닫기</button>
+      <button type="submit" class="btn pri" id="ilApply">래더 작성</button>
+    </div>
   </form>
 </dialog>
 </div>
