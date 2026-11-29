@@ -47,7 +47,7 @@ export function validateProgram(value:any):Program|null{
   if(value.scn&&typeof value.scn==='object'){
     if([100,200,500,1000].includes(+value.scn.step))scn.step=+value.scn.step;
     if(value.scn.X&&typeof value.scn.X==='object')for(const address in value.scn.X){
-      if(/^X[0-7]$/.test(address)&&typeof value.scn.X[address]==='string')scn.X[address]=value.scn.X[address].replace(/[^01]/g,'0').padEnd(SCAN_COLUMNS,'0').slice(0,SCAN_COLUMNS);
+      if(/^X[0-7]$/.test(address)&&typeof value.scn.X[address]==='string')scn.X[address]=value.scn.X[address].replace(/[^01]/g,'0').slice(0,Math.max(SCAN_COLUMNS,60));
     }
   }
   return {rungs,tags,xmode,scn};

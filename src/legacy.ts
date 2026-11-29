@@ -339,7 +339,7 @@ function refresh(){
   $('scanCnt').textContent='SCAN '+ST.scans;
   $('led').classList.toggle('on',ST.run);
 }
-const chart=createTimeChart({getProgram:()=>prog,getSignals:()=>SIGS,setSignals:signals=>{SIGS=signals;},state:ST,runScan,runtimeReset,snapshot:snapState,refresh});
+const chart=createTimeChart({getProgram:()=>prog,getSignals:()=>SIGS,setSignals:signals=>{SIGS=signals;},state:ST,runScan,runtimeReset,snapshot:snapState,save});
 function commit(reset){
   prog.rungs.forEach(normBr);
   record();
