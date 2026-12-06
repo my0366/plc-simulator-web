@@ -188,7 +188,7 @@ export function parseInstructionList(text:string):ParseILResult{
     if(firstToken==='END'||firstToken==='FEND')break;
 
     const parsed=parseSingleCommand(codeOnly);
-    if(parsed.err)return fail(lineNo,rawLine,parsed.err);
+    if(parsed.err!==undefined)return fail(lineNo,rawLine,parsed.err);
 
     if(parsed.kind==='block'){
       if(hasOutput)return fail(lineNo,rawLine,`출력 뒤에 ${parsed.op}를 쓸 수 없습니다.`);
