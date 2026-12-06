@@ -1,7 +1,48 @@
-import type {Branch, Contact, ContactType, Example, Output, Program, Rung} from './model';
-import {isValidAddress, MAX_RUNG_COUNT, OUTPUT_TYPES, SCAN_COLUMNS} from './model';
+import type {Branch, CmpOp, Contact, ContactType, Example, Output, OutputType, Program, Rung} from './model';
+import {
+  CMP_OPS,
+  FUNC_OUTPUT_SPEC,
+  isValidAddress,
+  isValidBit3Dest,
+  isValidBitAddress,
+  isValidWordDest,
+  isValidWordSource,
+  MAX_RUNG_COUNT,
+  OUTPUT_TYPES,
+  SCAN_COLUMNS
+} from './model';
 
-const VALID_CONTACT_TYPES=new Set<ContactType>(['NO','NC','P','F']);
+const VALID_CONTACT_TYPES=new Set<ContactType>(['NO','NC','P','F','CMP']);
+const VALID_CMP_OPS=new Set<CmpOp>(CMP_OPS);
+
+function validateContact(contact:any):Contact|null{
+  if(!contact||!VALID_CONTACT_TYPES.has(contact.t))return null;
+  if(contact.t==='CMP'){
+    if(!VALID_CMP_OPS.has(contact.op)||!isValidWordSource(contact.s1)||!isValidWordSource(contact.s2))return null;
+    return {t:'CMP',a:'',op:contact.op,s1:contact.s1,s2:contact.s2};
+  }
+  if(!isValidBitAddress(contact.a))return null;
+  return {t:contact.t,a:contact.a};
+}
+
+function validateOutput(candidate:any):Output|null{
+  if(!candidate||typeof candidate.t!=='string')return null;
+  const spec=FUNC_OUTPUT_SPEC[candidate.t];
+  if(spec){
+    if(!Array.isArray(candidate.args)||candidate.args.length!==spec.args.length)return null;
+    const args:string[]=[];
+    for(let i=0;i<spec.args.length;i++){
+      const kind=spec.args[i],val=candidate.args[i];
+      if(kind==='src'&&!isValidWordSource(val))return null;
+      if(kind==='dst'&&!isValidWordDest(val))return null;
+      if(kind==='bit3'&&!isValidBit3Dest(val))return null;
+      args.push(val);
+    }
+    return {t:candidate.t as OutputType,a:args[args.length-1],p:0,args};
+  }
+  if(!OUTPUT_TYPES[candidate.t]||!isValidAddress(candidate.a)||!OUTPUT_TYPES[candidate.t].includes(candidate.a[0]))return null;
+  return {t:candidate.t as OutputType,a:candidate.a,p:Math.max(0,Math.min(36000,parseInt(candidate.p,10)||0))};
+}
 
 /** Validate and normalize saved or imported ladder data before it enters the runtime. */
 export function validateProgram(value:any):Program|null{
@@ -14,8 +55,9 @@ export function validateProgram(value:any):Program|null{
       if(!Array.isArray(column)||!column.length||column.length>4)return null;
       const contacts:Contact[]=[];
       for(const contact of column){
-        if(!contact||!VALID_CONTACT_TYPES.has(contact.t)||!isValidAddress(contact.a))return null;
-        contacts.push({t:contact.t,a:contact.a});
+        const valid=validateContact(contact);
+        if(!valid)return null;
+        contacts.push(valid);
       }
       columns.push(contacts);
     }
@@ -26,17 +68,17 @@ export function validateProgram(value:any):Program|null{
         if(!branch||!Array.isArray(branch.cs)||!branch.cs.length||branch.cs.length>6)return null;
         const contacts:Contact[]=[];
         for(const contact of branch.cs){
-          if(!contact||!VALID_CONTACT_TYPES.has(contact.t)||!isValidAddress(contact.a))return null;
-          contacts.push({t:contact.t,a:contact.a});
+          const valid=validateContact(contact);
+          if(!valid)return null;
+          contacts.push(valid);
         }
         branches.push({to:Math.max(0,Math.min(columns.length-1,parseInt(branch.to,10)||0)),cs:contacts});
       }
     }
     let output:Output|null=null;
     if(source.out){
-      const candidate=source.out;
-      if(!OUTPUT_TYPES[candidate.t]||!isValidAddress(candidate.a)||!OUTPUT_TYPES[candidate.t].includes(candidate.a[0]))return null;
-      output={t:candidate.t,a:candidate.a,p:Math.max(0,Math.min(36000,parseInt(candidate.p,10)||0))};
+      output=validateOutput(source.out);
+      if(!output)return null;
     }
     rungs.push({note:String(source.note||'').slice(0,60),cols:columns,br:branches,out:output} as Rung);
   }

@@ -1,7 +1,8 @@
-import type {Contact, Example} from './model';
+import type {CmpOp, Contact, Example} from './model';
 import {SCAN_COLUMNS} from './model';
 
 const contact=(t:Contact['t'],a:string):Contact=>({t,a});
+const cmp=(op:CmpOp,s1:string,s2:string):Contact=>({t:'CMP',a:'',op,s1,s2});
 const inputModes=(overrides:Record<string,'push'|'toggle'>):('push'|'toggle')[]=>{
   const modes:Array<'push'|'toggle'>=Array(8).fill('toggle');
   for(const index in overrides)modes[Number(index)]=overrides[index];
@@ -23,6 +24,16 @@ export const EXAMPLES:Record<string,Example>={
   edge:{name:'상승/하강 엣지 (SET/RST)',tags:{X0:'버튼',Y20:'출력'},xmode:inputModes({0:'push'}),rungs:[
     {note:'X0를 누르는 순간(상승엣지) Y20을 켭니다',cols:[[contact('P','X0')]],out:{t:'SET',a:'Y20',p:0}},
     {note:'X0에서 손을 떼는 순간(하강엣지) Y20을 끕니다',cols:[[contact('F','X0')]],out:{t:'RST',a:'Y20',p:0}}],scn:{step:500,X:{X0:inputWave([4,12],[20,28])}}},
+  seg7:{name:'7세그먼트 카운터 (BCD)',tags:{X0:'증가',X1:'감소',X2:'리셋',D0:'카운트'},xmode:inputModes({0:'push',1:'push',2:'push'}),rungs:[
+    {note:'X0 누를 때마다 D0 1 증가',cols:[[contact('NO','X0')]],out:{t:'INCP',a:'D0',p:0,args:['D0']}},
+    {note:'X1 누를 때마다 D0 1 감소 (0 초과일 때)',cols:[[contact('NO','X1')],[cmp('>','D0','K0')]],out:{t:'DECP',a:'D0',p:0,args:['D0']}},
+    {note:'100 이상이 되거나 X2를 누르면 D0 리셋',cols:[[cmp('>=','D0','K100'),contact('NO','X2')]],out:{t:'RST',a:'D0',p:0}},
+    {note:'D0 값을 BCD 변환해 Y20~Y27(7세그먼트)로 출력',cols:[],out:{t:'BCD',a:'K2Y20',p:0,args:['D0','K2Y20']}}],scn:{step:500,X:{X0:inputWave([2,4],[6,8],[10,12],[14,16]),X2:inputWave([28,30])}}},
+  datacmp:{name:'데이터 비교 (타이머 구간)',tags:{X0:'동작',Y20:'1구간',Y21:'2구간',Y22:'3구간'},xmode:inputModes({}),rungs:[
+    {note:'X0 ON 동안 6초 타이머 동작',cols:[[contact('NO','X0')]],out:{t:'TON',a:'T0',p:60}},
+    {note:'1~3초 구간: Y20 점등',cols:[[cmp('>=','T0','K10')],[cmp('<','T0','K30')]],out:{t:'OUT',a:'Y20',p:0}},
+    {note:'3~5초 구간: Y21 점등',cols:[[cmp('>=','T0','K30')],[cmp('<','T0','K50')]],out:{t:'OUT',a:'Y21',p:0}},
+    {note:'5초 이상: Y22 점등',cols:[[cmp('>=','T0','K50')]],out:{t:'OUT',a:'Y22',p:0}}],scn:{step:500,X:{X0:inputWave([2,20])}}},
   ondelay:{name:'ON 딜레이 타이머',tags:{X0:'스위치',Y20:'지연출력',Y21:'대기등'},xmode:inputModes({}),rungs:[
     {note:'X0를 켜고 3초가 지나면 T0가 완료됩니다',cols:[[contact('NO','X0')]],out:{t:'TON',a:'T0',p:30}},
     {note:'T0 완료 시 Y20 출력',cols:[[contact('NO','T0')]],out:{t:'OUT',a:'Y20',p:0}},

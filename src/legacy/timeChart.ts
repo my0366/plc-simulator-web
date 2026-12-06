@@ -1,4 +1,5 @@
-import type {Program, RuntimeState} from './model';
+import type {Contact, Program, RuntimeState} from './model';
+import {expandOperandSignals, isValidBit3Dest} from './model';
 
 type ChartResult={durationMs:number;times:number[];signals:string[];values:boolean[][]};
 type Dependencies={
@@ -70,10 +71,30 @@ export function createTimeChart({getProgram,getSignals,setSignals,state,runScan,
 
   function buildSignals():void{
     const signals=new Set<string>();
+    const addContact=(c:Contact)=>{
+      if(c.t==='CMP'){
+        if(c.s1)expandOperandSignals(c.s1).forEach(s=>signals.add(s));
+        if(c.s2)expandOperandSignals(c.s2).forEach(s=>signals.add(s));
+      }else if(c.a){
+        signals.add(c.a);
+      }
+    };
     getProgram().rungs.forEach(rung=>{
-      rung.cols.forEach(column=>column.forEach(contact=>signals.add(contact.a)));
-      (rung.br||[]).forEach(branch=>branch.cs.forEach(contact=>signals.add(contact.a)));
-      if(rung.out)signals.add(rung.out.a);
+      rung.cols.forEach(column=>column.forEach(addContact));
+      (rung.br||[]).forEach(branch=>branch.cs.forEach(addContact));
+      if(rung.out){
+        if(rung.out.args){
+          rung.out.args.forEach(arg=>{
+            expandOperandSignals(arg).forEach(s=>signals.add(s));
+          });
+          if((rung.out.t==='CMP'||rung.out.t==='CMPP'||rung.out.t==='ZCP'||rung.out.t==='ZCPP')&&isValidBit3Dest(rung.out.a)){
+            const g=rung.out.a[0],n=Number(rung.out.a.slice(1));
+            signals.add(g+n);signals.add(g+(n+1));signals.add(g+(n+2));
+          }
+        }else if(rung.out.a&&rung.out.a[0]!=='D'){
+          signals.add(rung.out.a);
+        }
+      }
     });
     const order='XYMTC';
     setSignals([...signals].sort((a,b)=>order.indexOf(a[0])-order.indexOf(b[0])||Number(a.slice(1))-Number(b.slice(1))));

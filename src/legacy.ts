@@ -1,19 +1,19 @@
 // @ts-nocheck
 // The renderer still uses dynamic DOM templates; its model types are being migrated incrementally.
-import {createLadderEngine} from './legacy/engine';
+import {createLadderEngine, SEG_TABLE} from './legacy/engine';
 import {EXAMPLES} from './legacy/examples';
-import {parseInstructionList} from './legacy/ilParser';
+import {parseInstructionList, parseSingleCommand} from './legacy/ilParser';
 import {cloneExample, validateProgram} from './legacy/programData';
 import {createTimeChart} from './legacy/timeChart';
 import type {Program, RuntimeState} from './legacy/model';
-import {ADDRESS_COUNTS as GN, addressRangeText, groupAddresses, GROUPS, isValidAddress, MAX_RUNG_COUNT as MAXR, OUTPUT_TYPES as OUT_ALLOWED} from './legacy/model';
+import {ADDRESS_COUNTS as GN, FUNC_OUTPUT_SPEC, groupAddresses, GROUPS, MAX_RUNG_COUNT as MAXR, OUTPUT_TYPES as OUT_ALLOWED} from './legacy/model';
 (function(){
 'use strict';
 const $=(id:string):any=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
 
 let prog:Program={rungs:[],tags:{},xmode:[],scn:{step:500,X:{}}};
-const ST:RuntimeState={run:true,live:false,scans:0,t:0,X:Array(8).fill(false),xs:Array(8).fill(false),bits:{},acc:{},cnt:{},sel:null,pt:[],hold:[]};
+const ST:RuntimeState={run:true,live:false,scans:0,t:0,X:Array(8).fill(false),xs:Array(8).fill(false),bits:{},regs:{},acc:{},cnt:{},sel:null,pt:[],hold:[]};
 let SIGS:string[]=[];
 const engine=createLadderEngine(()=>prog,ST,()=>SIGS);
 const {runScan,runtimeReset,snapshot:snapState}=engine;
@@ -31,20 +31,29 @@ function loadSaved(){try{const s=localStorage.getItem(KEY);if(s)return validateP
 function cloneEx(id){return cloneExample(EXAMPLES[id]);}
 
 /* ---------- svg builders ---------- */
-function contactLabel(t){
-  return t==='NC'?'b접점':t==='P'?'상승엣지':t==='F'?'하강엣지':'a접점';
+function contactLabel(c){
+  if(c.t==='CMP')return `비교 ${c.op} ${c.s1} ${c.s2}`;
+  return c.t==='NC'?'b접점':c.t==='P'?'상승엣지':c.t==='F'?'하강엣지':'a접점';
 }
-function ldOp(t){return t==='NC'?'LDI':t==='P'?'LDP':t==='F'?'LDF':'LD';}
-function andOp(t){return t==='NC'?'ANI':t==='P'?'ANDP':t==='F'?'ANDF':'AND';}
-function orOp(t){return t==='NC'?'ORI':t==='P'?'ORP':t==='F'?'ORF':'OR';}
+function ldOp(c){return c.t==='CMP'?'LD'+c.op:c.t==='NC'?'LDI':c.t==='P'?'LDP':c.t==='F'?'LDF':'LD';}
+function andOp(c){return c.t==='CMP'?'AND'+c.op:c.t==='NC'?'ANI':c.t==='P'?'ANDP':c.t==='F'?'ANDF':'AND';}
+function orOp(c){return c.t==='CMP'?'OR'+c.op:c.t==='NC'?'ORI':c.t==='P'?'ORP':c.t==='F'?'ORF':'OR';}
+function contactArg(c){return c.t==='CMP'?`${c.s1} ${c.s2}`:c.a;}
 function contactBody(c,W){
   const m=W/2;
+  if(c.t==='CMP'){
+    let s=`<line class="w wa" x1="0" y1="28" x2="10" y2="28"/><line class="w wb" x1="${W-10}" y1="28" x2="${W}" y2="28"/>`;
+    s+=`<path class="sym slash" d="M 16 14 L 10 14 L 10 42 L 16 42"/><path class="sym slash" d="M ${W-16} 14 L ${W-10} 14 L ${W-10} 42 L ${W-16} 42"/>`;
+    s+=`<text class="addr" x="${m}" y="25" text-anchor="middle">${esc(c.op+' '+c.s1)}</text>`;
+    s+=`<text class="dyn" x="${m}" y="40" text-anchor="middle">${esc(c.s2)}</text>`;
+    return s;
+  }
   let s=`<line class="w wa" x1="0" y1="28" x2="${m-7}" y2="28"/><line class="w wb" x1="${m+7}" y1="28" x2="${W}" y2="28"/>`;
   s+=`<line class="sym" x1="${m-7}" y1="17" x2="${m-7}" y2="39"/><line class="sym" x1="${m+7}" y1="17" x2="${m+7}" y2="39"/>`;
   if(c.t==='NC')s+=`<line class="sym slash" x1="${m-12}" y1="40" x2="${m+12}" y2="16"/>`;
   else if(c.t==='P')s+=`<line class="sym slash" x1="${m}" y1="36" x2="${m}" y2="20"/><polyline class="sym slash" points="${m-4},25 ${m},20 ${m+4},25"/>`;
   else if(c.t==='F')s+=`<line class="sym slash" x1="${m}" y1="20" x2="${m}" y2="36"/><polyline class="sym slash" points="${m-4},31 ${m},36 ${m+4},31"/>`;
-  const sub=prog.tags[c.a]||contactLabel(c.t);
+  const sub=prog.tags[c.a]||contactLabel(c);
   return s+`<text class="addr" x="${m}" y="11" text-anchor="middle">${c.a}</text><text class="tg2" x="${m}" y="52" text-anchor="middle">${esc(sub)}</text>`;
 }
 function contactSVG(c,n,i,W){
@@ -69,6 +78,10 @@ function outSVG(o){
     s+=`<line class="w wo" x1="0" y1="28" x2="28" y2="28"/><line class="w wo" x1="132" y1="28" x2="${W}" y2="28"/>`;
     s+=`<rect class="osym box" x="28" y="5" width="104" height="46" rx="3"/>`;
     s+=`<text class="addr" x="80" y="21" text-anchor="middle">${o.t} ${o.a}</text><text class="dyn" x="80" y="41" text-anchor="middle"></text>`;
+  }else if(FUNC_OUTPUT_SPEC[o.t]){
+    s+=`<line class="w wo" x1="0" y1="28" x2="14" y2="28"/><line class="w wo" x1="146" y1="28" x2="${W}" y2="28"/>`;
+    s+=`<rect class="osym box" x="14" y="6" width="132" height="44" rx="3"/>`;
+    s+=`<text class="addr" x="80" y="23" text-anchor="middle">${esc(o.t)}</text><text class="dyn" x="80" y="40" text-anchor="middle">${esc((o.args||[]).join(' '))}</text>`;
   }else{
     s+=`<line class="w wo" x1="0" y1="28" x2="63" y2="28"/><line class="w wo" x1="97" y1="28" x2="${W}" y2="28"/>`;
     s+=`<path class="osym" d="M 70 14 Q 56 28 70 42"/><path class="osym" d="M 90 14 Q 104 28 90 42"/>`;
@@ -100,10 +113,10 @@ function renderLadder(){
       </div></div>`;
     const body=div('rung-b'),wrap=div('rungbox'),row=div('rungrow');
     const brs=r.br||[];
-    const colW=r.cols.map(()=>84);
+    const colW=r.cols.map(col=>col.some(c=>c.t==='CMP')?112:84);
     brs.slice().sort((a,b)=>a.to-b.to).forEach(b=>{
       let tot=0;for(let i=0;i<=b.to;i++)tot+=colW[i];
-      const need=b.cs.length*84;
+      const need=b.cs.reduce((sum,c)=>sum+(c.t==='CMP'?112:84),0);
       if(need>tot)colW[b.to]+=need-tot;
     });
     const rowH=Math.max(56,...r.cols.map(c=>c.length*56));
@@ -115,7 +128,7 @@ function renderLadder(){
         const b=document.createElement('button');b.type='button';b.className='cell';
         b.dataset.k='c';b.dataset.r=ri;b.dataset.ci=ci;b.dataset.ki=ki;
         b.style.width=colW[ci]+'px';
-        b.setAttribute('aria-label',`렁 ${ri+1} ${c.a} ${contactLabel(c.t)}`);
+        b.setAttribute('aria-label',`렁 ${ri+1} ${c.t==='CMP'?contactLabel(c):c.a+' '+contactLabel(c)}`);
         b.innerHTML=contactSVG(c,col.length,ki,colW[ci]);
         cells.push({c,wa:b.querySelector('.wa'),wb:b.querySelector('.wb'),vl:b.querySelector('.vl'),vr:b.querySelector('.vr'),syms:b.querySelectorAll('.sym')});
         cd.append(b);
@@ -126,7 +139,7 @@ function renderLadder(){
     const ob=document.createElement('button');ob.type='button';ob.className='cell out';
     ob.dataset.k='o';ob.dataset.r=ri;
     if(r.out){
-      ob.setAttribute('aria-label',`행 ${ri+1} 출력 ${r.out.t} ${r.out.a}`);
+      ob.setAttribute('aria-label',`행 ${ri+1} 출력 ${r.out.t} ${r.out.args?r.out.args.join(' '):r.out.a}`);
       ob.innerHTML=outSVG(r.out);
     }else{
       ob.setAttribute('aria-label',`행 ${ri+1} 출력 비어 있음`);
@@ -144,7 +157,7 @@ function renderLadder(){
         const bt=document.createElement('button');bt.type='button';bt.className='cell';
         bt.dataset.k='b';bt.dataset.r=ri;bt.dataset.bi=bi;bt.dataset.ki=ki;
         bt.style.width=sw+'px';
-        bt.setAttribute('aria-label',`행 ${ri+1} 병렬 가지 ${bi+1} ${ki+1}번째 ${c.a} ${contactLabel(c.t)}`);
+        bt.setAttribute('aria-label',`행 ${ri+1} 병렬 가지 ${bi+1} ${ki+1}번째 ${c.t==='CMP'?contactLabel(c):c.a+' '+contactLabel(c)}`);
         bt.innerHTML=brSVG(c,sw,ki===0,ki===n-1,up);
         cells.push({c,wa:bt.querySelector('.wa'),wb:bt.querySelector('.wb'),vl:bt.querySelector('.vl'),vr:bt.querySelector('.vr'),syms:bt.querySelectorAll('.sym')});
         brow.append(bt);
@@ -188,7 +201,7 @@ function updateFlow(){
     const lit=(o.t==='TON'||o.t==='CTU'||o.t==='PLS'||o.t==='PLF')?(live&&!!ST.bits[o.a]):cond;
     ui.out.wires.forEach(w=>w.classList.toggle('on',cond));
     ui.out.syms.forEach(s=>s.classList.toggle('closed',lit));
-    if(ui.out.dyn)ui.out.dyn.textContent=dynText(o);
+    if(ui.out.dyn&&(o.t==='TON'||o.t==='CTU'))ui.out.dyn.textContent=dynText(o);
   });
 }
 
@@ -245,8 +258,53 @@ function setOutType(o,t){
   if(t==='CTU'&&prev!=='CTU')o.p=5;
 }
 
-/* ---------- io panel ---------- */
+/* ---------- io panel & 7-segment display ---------- */
 const IO={x:[],y:[],m:[]};
+const SEG7={digits:[]};
+function digitSVG(ox){
+  return `<g transform="translate(${ox},0)">
+    <polygon class="seg7-seg" data-s="0" points="10,4 42,4 37,10 15,10"/>
+    <polygon class="seg7-seg" data-s="1" points="44,6 44,36 38,32 38,11"/>
+    <polygon class="seg7-seg" data-s="2" points="44,40 44,70 38,65 38,44"/>
+    <polygon class="seg7-seg" data-s="3" points="10,72 42,72 37,66 15,66"/>
+    <polygon class="seg7-seg" data-s="4" points="8,40 8,70 14,65 14,44"/>
+    <polygon class="seg7-seg" data-s="5" points="8,6 8,36 14,32 14,11"/>
+    <polygon class="seg7-seg" data-s="6" points="10,38 15,34 37,34 42,38 37,42 15,42"/>
+    <circle class="seg7-seg" data-s="7" cx="52" cy="69" r="3.5"/>
+  </g>`;
+}
+function renderSeg7(){
+  const box=$('seg7Box');if(!box)return;
+  box.innerHTML=`<svg viewBox="0 0 126 78" aria-hidden="true">${digitSVG(4)}${digitSVG(66)}</svg>`;
+  SEG7.digits=[...box.querySelectorAll('g')].map(g=>[...g.querySelectorAll('.seg7-seg')]);
+}
+function setSeg7Digit(digitIdx,mask){
+  const segs=SEG7.digits[digitIdx];if(!segs)return;
+  segs.forEach(el=>{
+    const bit=Number(el.dataset.s);
+    el.classList.toggle('on',Boolean((mask>>bit)&1));
+  });
+}
+function updateSeg7(){
+  const mode=$('seg7Mode')?.value||'bcd';
+  const info=$('seg7Info');
+  const y=i=>ST.bits['Y'+(20+i)]?1:0;
+  if(mode==='direct'){
+    const mask=y(0)|(y(1)<<1)|(y(2)<<2)|(y(3)<<3)|(y(4)<<4)|(y(5)<<5)|(y(6)<<6)|(y(7)<<7);
+    setSeg7Digit(0,0);
+    setSeg7Digit(1,mask);
+    if(info)info.textContent='직접 구동 · Y20–Y26 (a–g) · Y27 (DP)';
+  }else{
+    const ones=y(0)|(y(1)<<1)|(y(2)<<2)|(y(3)<<3);
+    const tens=y(4)|(y(5)<<1)|(y(6)<<2)|(y(7)<<3);
+    setSeg7Digit(0,tens<=9?SEG_TABLE[tens]:0);
+    setSeg7Digit(1,ones<=9?SEG_TABLE[ones]:0);
+    if(info)info.textContent=`BCD: ${tens<=9?tens:'-'}${ones<=9?ones:'-'} · Y24–Y27 | Y20–Y23`;
+  }
+}
+$('seg7Mode')?.addEventListener('change',updateSeg7);
+renderSeg7();
+
 function renderIO(){
   let h='';
   for(let i=0;i<8;i++){
@@ -268,6 +326,7 @@ function updateIO(){
   IO.x.forEach((el,i)=>{const on=ST.X[i];el.classList.toggle('on',on);el.setAttribute('aria-pressed',on?'true':'false');});
   IO.y.forEach(el=>el.classList.toggle('on',!!ST.bits[el.dataset.addr]));
   IO.m.forEach((el,i)=>el.classList.toggle('on',!!ST.bits['M'+i]));
+  updateSeg7();
 }
 function press(i){ST.hold[i]=true;ST.X[i]=true;ST.pt[i]=performance.now();updateIO();refresh();}
 function release(i){
@@ -307,8 +366,21 @@ xin.addEventListener('click',e=>{
   ST.X[i]=!ST.X[i];updateIO();refresh();
 });
 
-/* ---------- timers & counters panel ---------- */
-let MEM=[];
+/* ---------- timers, counters & D registers panel ---------- */
+let MEM=[],DREGS=[];
+function collectUsedD(){
+  const used=new Set();
+  const add=s=>{if(typeof s==='string'&&/^D\d+$/.test(s))used.add(s);};
+  prog.rungs.forEach(r=>{
+    r.cols.forEach(col=>col.forEach(c=>{if(c.t==='CMP'){add(c.s1);add(c.s2);}}));
+    (r.br||[]).forEach(b=>b.cs.forEach(c=>{if(c.t==='CMP'){add(c.s1);add(c.s2);}}));
+    if(r.out){
+      add(r.out.a);
+      if(r.out.args)r.out.args.forEach(add);
+    }
+  });
+  return [...used].sort((a,b)=>Number(a.slice(1))-Number(b.slice(1)));
+}
 function renderMem(){
   const seen={},list=[];
   prog.rungs.forEach(r=>{const o=r.out;if(o&&(o.t==='TON'||o.t==='CTU')&&!seen[o.a]){seen[o.a]=1;list.push(o);}});
@@ -321,6 +393,16 @@ function renderMem(){
     host.append(row);
     MEM.push({o,row,bar:row.querySelector('i'),v:row.querySelector('.v')});
   });
+
+  const dList=collectUsedD();
+  $('regSec').hidden=!dList.length;
+  const rHost=$('regs');rHost.textContent='';DREGS=[];
+  dList.forEach(addr=>{
+    const row=div('dreg');
+    row.innerHTML=`<b>${addr}</b><span class="dv">0</span><span class="dhx">H0000</span>`;
+    rHost.append(row);
+    DREGS.push({addr,dv:row.querySelector('.dv'),dhx:row.querySelector('.dhx')});
+  });
 }
 function updateMem(){
   MEM.forEach(m=>{
@@ -330,6 +412,11 @@ function updateMem(){
     else{cur=ST.cnt[o.a]||0;pre=o.p;m.v.textContent=cur+' / '+pre;}
     m.bar.style.width=Math.max(0,Math.min(100,pre>0?cur/pre*100:100))+'%';
     m.row.classList.toggle('done',!!ST.bits[o.a]);
+  });
+  DREGS.forEach(d=>{
+    const val=ST.regs[d.addr]||0;
+    d.dv.textContent=String(val);
+    d.dhx.textContent='H'+(val&0xffff).toString(16).toUpperCase().padStart(4,'0');
   });
 }
 
@@ -355,16 +442,16 @@ function ilLines(){
     r.cols.forEach((col,ci)=>{
       col.forEach((c,ki)=>{
         let op;
-        if(ci===0||col.length>1)op=ki===0?ldOp(c.t):orOp(c.t);
-        else op=andOp(c.t);
-        L.push([op,c.a]);
+        if(ci===0||col.length>1)op=ki===0?ldOp(c):orOp(c);
+        else op=andOp(c);
+        L.push([op,contactArg(c)]);
       });
       if(ci>0&&col.length>1)L.push(['ANB','']);
       (r.br||[]).forEach(b=>{
         if(b.to!==ci)return;
-        if(b.cs.length===1){const c=b.cs[0];L.push([orOp(c.t),c.a]);}
+        if(b.cs.length===1){const c=b.cs[0];L.push([orOp(c),contactArg(c)]);}
         else{
-          b.cs.forEach((c,ki)=>L.push([ki===0?ldOp(c.t):andOp(c.t),c.a]));
+          b.cs.forEach((c,ki)=>L.push([ki===0?ldOp(c):andOp(c),contactArg(c)]));
           L.push(['ORB','']);
         }
       });
@@ -372,8 +459,8 @@ function ilLines(){
     const o=r.out;
     if(o){
       if(!r.cols.length)L.push(['LD','SM400']);
-      if(o.t==='TON')L.push(['OUT',o.a+' K'+o.p]);
-      else if(o.t==='CTU')L.push(['OUT',o.a+' K'+o.p]);
+      if(o.t==='TON'||o.t==='CTU')L.push(['OUT',o.a+' K'+o.p]);
+      else if(FUNC_OUTPUT_SPEC[o.t])L.push([o.t,(o.args||[]).join(' ')]);
       else L.push([o.t,o.a]);
     }
     out.push({n:ri+1,note:r.note,L});
@@ -518,12 +605,6 @@ $('bRedo').addEventListener('click',redo);
 
 /* ---------- 입력 모달 (GX Works2식 명령어 입력) ---------- */
 const dlg=$('dlg'),cmd=$('cmd');
-const MN={
-  LD:['c','NO'],LDI:['c','NC'],LDP:['c','P'],LDF:['c','F'],
-  AND:['c','NO'],ANI:['c','NC'],ANDP:['c','P'],ANDF:['c','F'],
-  OR:['c','NO'],ORI:['c','NC'],ORP:['c','P'],ORF:['c','F'],
-  OUT:['o','OUT'],SET:['o','SET'],RST:['o','RST'],PLS:['o','PLS'],PLF:['o','PLF']
-};
 let cmdHist=[],cmdPos=-1,dlgMode='add';
 function setEdit(on){ST.edit=!!on;}
 function say(msg,isErr){
@@ -548,33 +629,20 @@ function cellText(s){
   const r=prog.rungs[s.r];
   if(s.k==='o'){
     const o=r.out;if(!o)return '';
-    return (o.t==='TON'||o.t==='CTU')?`OUT ${o.a} K${o.p}`:`${o.t} ${o.a}`;
+    if(o.t==='TON'||o.t==='CTU')return `OUT ${o.a} K${o.p}`;
+    if(FUNC_OUTPUT_SPEC[o.t])return `${o.t} ${(o.args||[]).join(' ')}`;
+    return `${o.t} ${o.a}`;
   }
   if(s.k==='b'){
     const b=r.br[s.bi],c=b.cs[s.ki];
-    const op=b.cs.length===1?orOp(c.t):s.ki===0?ldOp(c.t):andOp(c.t);
-    return op+' '+c.a;
+    const op=b.cs.length===1?orOp(c):s.ki===0?ldOp(c):andOp(c);
+    return op+' '+contactArg(c);
   }
   const c=r.cols[s.ci][s.ki];
   let op;
-  if(s.ci===0||r.cols[s.ci].length>1)op=s.ki===0?ldOp(c.t):orOp(c.t);
-  else op=andOp(c.t);
-  return op+' '+c.a;
-}
-function parseCmd(txt){
-  const tk=txt.trim().toUpperCase().replace(/[,;]+/g,' ').split(/\s+/).filter(Boolean);
-  if(!tk.length)return {err:'명령어를 입력하세요. 예: LD X0'};
-  if(tk[0]==='ORB')return tk.length>1?{err:'ORB는 주소 없이 ORB만 입력합니다.'}:{op:'ORB',kind:'m'};
-  let op=tk[0],a=tk[1],kk=tk[2];
-  const m=op.match(/^(LDI|LDP|LDF|LD|ANI|ANDP|ANDF|AND|ORI|ORP|ORF|OR|OUT|SET|RST|PLS|PLF)([XYMTC]\d+)$/);
-  if(m&&!a){op=m[1];a=m[2];}
-  if(!MN[op])return {err:`“${op}”는 알 수 없는 명령어입니다. LD/LDI/LDP/LDF, AND/ANI/ANDP/ANDF, OR/ORI/ORP/ORF, ORB, OUT/SET/RST/PLS/PLF를 쓸 수 있습니다.`};
-  if(!a||!/^[XYMTC]\d+$/.test(a))return {err:`${op} 뒤에 주소가 필요합니다. 예: ${op} X0`};
-  a=a[0]+String(Number(a.slice(1)));
-  if(!isValidAddress(a))return {err:`${a}는 범위를 벗어났습니다. ${addressRangeText(a[0])}만 쓸 수 있습니다.`};
-  let p=null;
-  if(kk){const mk=kk.match(/^K(\d+)$/);if(!mk)return {err:'설정값은 K30처럼 입력합니다.'};p=Math.min(+mk[1],36000);}
-  return {op,a,p,kind:MN[op][0],val:MN[op][1]};
+  if(s.ci===0||r.cols[s.ci].length>1)op=s.ki===0?ldOp(c):orOp(c);
+  else op=andOp(c);
+  return op+' '+contactArg(c);
 }
 function focusSelCell(){
   const el=document.querySelector('#rungs .cell.sel');
@@ -597,7 +665,7 @@ function configDlg(mode,init){
     $('dlgHint').textContent='Enter로 적용합니다. 설명은 명령어 리스트에도 표시됩니다.';
   }else{
     $('dlgTitle').textContent=(mode==='edit'?'수정':'명령어 입력')+(w?' · '+w:'');
-    cmd.placeholder='예) LD X0';
+    cmd.placeholder='예) LD X0, LD>= T0 K20, BCD D0 K2Y20';
     cmd.removeAttribute('maxlength');
     cmd.value=mode==='edit'?cellText(s):(init||'');
     $('dlgHint').textContent=mode==='edit'?'Enter로 적용하면 창이 닫힙니다.':'Enter로 입력하면 창이 열린 채 다음 명령어를 받습니다. 명령어는 영문 입력 상태에서 입력하세요.';
@@ -612,7 +680,7 @@ function openDlg(mode,init){
   if(mode==='add')cmd.setSelectionRange(cmd.value.length,cmd.value.length);else cmd.select();
 }
 function execCmd(text){
-  const c=parseCmd(text);
+  const c=parseSingleCommand(text);
   if(c.err)return say(c.err,true);
   if(!prog.rungs.length){
     prog.rungs.push({note:'',cols:[],br:[],out:null});ST.sel={k:'o',r:0};
@@ -623,67 +691,63 @@ function execCmd(text){
   r.br=r.br||[];
   const edit=ST.edit;
   let msg='';
-  if(c.kind==='m'){
+  if(c.kind==='block'){
+    if(c.op!=='ORB')return say('단일 입력 창에서는 ORB만 지원합니다. ANB는 “리스트로 작성”에서 사용할 수 있습니다.',true);
     if(edit)return say('ORB는 새로 입력할 때만 쓸 수 있습니다.',true);
     if(s.k!=='b')return say('ORB는 LD로 시작한 병렬 가지 뒤에서 입력합니다. 예: LD X0 → AND X1 → LD X2 → AND X3 → ORB → OUT Y20',true);
     ST.sel={k:'o',r:s.r};
-    msg='ORB: 병렬 가지를 합쳤습니다. 이어서 AND/ANI/ANDP/ANDF 또는 OUT을 입력하세요.';
+    msg='ORB: 병렬 가지를 합쳤습니다. 이어서 AND 계열 또는 출력을 입력하세요.';
+  }else if(c.kind==='sm400'){
+    r.cols=[];r.br=[];ST.sel={k:'o',r:s.r};
+    msg=`행 ${s.r+1}을 상시 ON(SM400)으로 설정했습니다. 출력을 입력하세요.`;
   }else if(c.kind==='o'){
-    let t=c.val;
-    if(t==='OUT'){if(c.a[0]==='T')t='TON';else if(c.a[0]==='C')t='CTU';}
-    if(!OUT_ALLOWED[t].includes(c.a[0]))return say(`${c.op} ${c.a}는 사용할 수 없습니다. ${c.a[0]==='X'?'입력(X)에는 출력할 수 없습니다.':'이 명령어로 쓸 수 있는 주소가 아닙니다.'}`,true);
-    if(c.p!=null&&t!=='TON'&&t!=='CTU')return say('K 설정값은 타이머(T)와 카운터(C)에만 쓸 수 있습니다.',true);
     if(edit&&s.k!=='o')return say('접점 위치에서는 LD/AND/OR 계열로 수정합니다. 출력을 바꾸려면 출력 칸을 선택하세요.',true);
-    const o={t,a:c.a,p:0};
-    if(t==='TON')o.p=c.p!=null?c.p:30;
-    if(t==='CTU')o.p=c.p!=null?c.p:5;
-    r.out=o;ST.sel={k:'o',r:s.r};
-    msg=`행 ${s.r+1} 출력을 ${cellText(ST.sel)}(으)로 설정했습니다.`+((t==='TON'||t==='CTU')&&c.p==null?` 설정값은 기본 K${o.p}입니다.`:'');
+    r.out=c.output;ST.sel={k:'o',r:s.r};
+    msg=`행 ${s.r+1} 출력을 ${cellText(ST.sel)}(으)로 설정했습니다.`+(c.usedDefaultPreset?` 설정값은 기본 K${c.output.p}입니다.`:'');
   }else{
-    if(c.p!=null)return say('접점에는 K 설정값을 쓸 수 없습니다.',true);
-    const ct={t:c.val,a:c.a},op=c.op,last=r.cols.length-1;
+    const ct=c.contact,op=c.op,label=op+' '+contactArg(ct),last=r.cols.length-1;
     if(edit){
       if(s.k==='c')r.cols[s.ci][s.ki]=ct;
       else if(s.k==='b')r.br[s.bi].cs[s.ki]=ct;
-      else return say('출력 칸에서는 OUT/SET/RST/PLS/PLF로 수정합니다.',true);
-      msg=`행 ${s.r+1} 접점을 ${c.op} ${c.a}(으)로 수정했습니다.`;
-    }else if(op==='LD'||op==='LDI'||op==='LDP'||op==='LDF'){
-      if(!r.cols.length){r.cols.push([ct]);ST.sel={k:'c',r:s.r,ci:0,ki:0};msg=`행 ${s.r+1}에 ${op} ${c.a}를 추가했습니다.`;}
+      else return say('출력 칸에서는 출력/응용 명령어(OUT/MOV/BCD 등)로 수정합니다.',true);
+      msg=`행 ${s.r+1} 접점을 ${label}(으)로 수정했습니다.`;
+    }else if(c.role==='LD'){
+      if(!r.cols.length){r.cols.push([ct]);ST.sel={k:'c',r:s.r,ci:0,ki:0};msg=`행 ${s.r+1}에 ${label}를 추가했습니다.`;}
       else{
         if(r.br.length>=4)return say('병렬 가지는 한 행에 4개까지 만들 수 있습니다.',true);
         r.br.push({to:last,cs:[ct]});ST.sel={k:'b',r:s.r,bi:r.br.length-1,ki:0};
-        msg=`${op} ${c.a}로 병렬 가지를 시작했습니다. AND 계열로 이어 붙이고 ORB로 합치세요.`;
+        msg=`${label}로 병렬 가지를 시작했습니다. AND 계열로 이어 붙이고 ORB로 합치세요.`;
       }
-    }else if(op==='AND'||op==='ANI'||op==='ANDP'||op==='ANDF'){
-      if(!r.cols.length)return say(`${op} 앞에 LD/LDI/LDP/LDF로 첫 접점을 먼저 입력하세요.`,true);
+    }else if(c.role==='AND'){
+      if(!r.cols.length)return say(`${op} 앞에 LD 계열로 첫 접점을 먼저 입력하세요.`,true);
       if(s.k==='b'){
         const b=r.br[s.bi];
         if(b.cs.length>=6)return say('병렬 가지 안의 직렬 접점은 6개까지 넣을 수 있습니다.',true);
         b.cs.splice(s.ki+1,0,ct);ST.sel={k:'b',r:s.r,bi:s.bi,ki:s.ki+1};
-        msg=`${op} ${c.a}를 병렬 가지 안에 직렬로 추가했습니다. 끝나면 ORB를 입력하세요.`;
+        msg=`${label}를 병렬 가지 안에 직렬로 추가했습니다. 끝나면 ORB를 입력하세요.`;
       }else{
         if(r.cols.length>=6)return say('직렬 접점은 한 행에 6개까지 넣을 수 있습니다.',true);
         const at=s.k==='c'?s.ci+1:r.cols.length;
         r.cols.splice(at,0,[ct]);
         r.br.forEach(b=>{if(b.to>=at)b.to++;});
         ST.sel={k:'c',r:s.r,ci:at,ki:0};
-        msg=`${op} ${c.a}를 직렬로 추가했습니다.`;
+        msg=`${label}를 직렬로 추가했습니다.`;
       }
     }else{
-      if(!r.cols.length)return say(`${op} 앞에 LD/LDI/LDP/LDF로 첫 접점을 먼저 입력하세요.`,true);
+      if(!r.cols.length)return say(`${op} 앞에 LD 계열로 첫 접점을 먼저 입력하세요.`,true);
       if(s.k==='b')return say('병렬 가지 안에서는 OR을 쓸 수 없습니다. 먼저 ORB로 가지를 합치세요.',true);
       const wholeRow=last>=1&&(s.k==='o'||s.ci===last);
       if(wholeRow){
         if(r.br.length>=4)return say('병렬 가지는 한 행에 4개까지 만들 수 있습니다.',true);
         r.br.push({to:last,cs:[ct]});ST.sel={k:'o',r:s.r};
-        msg=`${op} ${c.a}를 지금까지의 접점 전체와 병렬로 추가했습니다.`;
+        msg=`${label}를 지금까지의 접점 전체와 병렬로 추가했습니다.`;
       }else{
         const ci=s.k==='c'?s.ci:last;
         const col=r.cols[ci];
         if(col.length>=4)return say('병렬 접점은 한 칸에 4개까지 넣을 수 있습니다.',true);
         const at=s.k==='c'?s.ki+1:col.length;
         col.splice(at,0,ct);ST.sel={k:'c',r:s.r,ci,ki:at};
-        msg=`${op} ${c.a}를 병렬로 추가했습니다.`;
+        msg=`${label}를 병렬로 추가했습니다.`;
       }
     }
   }

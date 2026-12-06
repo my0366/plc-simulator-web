@@ -293,7 +293,8 @@ dialog::backdrop{background:rgba(8,14,20,.55)}
     <ul>
       <li><b>명령어 입력</b> 입력 창에 <kbd>LD X0</kbd> 처럼 쓰고 Enter를 누릅니다. 창은 열린 채로 다음 명령어를 받고, Esc로 닫습니다. <kbd>LD</kbd>/<kbd>LDI</kbd>/<kbd>LDP</kbd>/<kbd>LDF</kbd> 첫 접점, <kbd>AND</kbd>/<kbd>ANI</kbd>/<kbd>ANDP</kbd>/<kbd>ANDF</kbd> 직렬, <kbd>OR</kbd>/<kbd>ORI</kbd>/<kbd>ORP</kbd>/<kbd>ORF</kbd> 병렬, <kbd>OUT</kbd>/<kbd>SET</kbd>/<kbd>RST</kbd>/<kbd>PLS</kbd>/<kbd>PLF</kbd> 출력. 타이머와 카운터는 <kbd>OUT T0 K30</kbd>(3초), <kbd>OUT C0 K5</kbd>(5회)처럼 입력합니다.</li>
       <li><b>상승·하강 엣지</b> <kbd>LDP</kbd>/<kbd>ANDP</kbd>/<kbd>ORP</kbd>(↑)는 신호가 OFF→ON으로 바뀌는 1스캔만 닫히고, <kbd>LDF</kbd>/<kbd>ANDF</kbd>/<kbd>ORF</kbd>(↓)는 ON→OFF로 바뀌는 1스캔만 닫힙니다. 출력 코일 <kbd>PLS</kbd>/<kbd>PLF</kbd>도 사용할 수 있습니다.</li>
-      <li>주소 범위는 입력 <kbd>X0~X7</kbd>, 출력 <kbd>Y20~Y29</kbd>, 내부 릴레이 <kbd>M0~M15</kbd>, 타이머 <kbd>T0~T15</kbd>, 카운터 <kbd>C0~C15</kbd>입니다.</li>
+      <li><b>데이터 비교 · 변환 · 7세그먼트</b> 접점 비교(<kbd>LD= D0 K5</kbd>, <kbd>AND&gt;= T0 K20</kbd>, <kbd>OR&lt; C0 D1</kbd>)와 응용 명령어(<kbd>MOV</kbd>/<kbd>MOVP</kbd>, <kbd>BCD</kbd>/<kbd>BIN</kbd>/<kbd>SEG</kbd>, <kbd>INC</kbd>/<kbd>DEC</kbd>/<kbd>ADD</kbd>/<kbd>SUB</kbd>, <kbd>CMP</kbd>/<kbd>ZCP</kbd>)를 지원합니다. 자리수 지정(<kbd>K1X0</kbd>, <kbd>K2Y20</kbd> 등)으로 <kbd>BCD D0 K2Y20</kbd>처럼 쓰면 출력 단자의 7세그먼트에 숫자가 바로 표시됩니다.</li>
+      <li>주소 범위는 입력 <kbd>X0~X7</kbd>, 출력 <kbd>Y20~Y29</kbd>, 내부 릴레이 <kbd>M0~M15</kbd>, 타이머 <kbd>T0~T15</kbd>, 카운터 <kbd>C0~C15</kbd>, 데이터 레지스터 <kbd>D0~D15</kbd>입니다.</li>
       <li><b>직렬끼리 병렬 연결</b> 먼저 <kbd>LD X0</kbd> → <kbd>AND X1</kbd>으로 위쪽 회로를 만들고, <kbd>LD X2</kbd> → <kbd>AND X3</kbd>으로 아래쪽 가지를 만든 뒤 <kbd>ORB</kbd>로 합칩니다. 이어서 <kbd>OUT Y20</kbd>을 입력하면 한 출력으로 모입니다. 접점 하나만 병렬로 붙일 때는 <kbd>OR Y20</kbd>(지금까지의 회로 전체와 병렬)을 씁니다.</li>
       <li><b>명령어 리스트로 래더 작성</b> “리스트로 래더 작성” 버튼을 눌러 여러 줄의 명령어 리스트(<kbd>LD</kbd>, <kbd>AND</kbd>, <kbd>OR</kbd>, <kbd>ORB</kbd>, <kbd>ANB</kbd>, <kbd>LDP</kbd>/<kbd>LDF</kbd>, <kbd>OUT</kbd> 등)를 붙여넣으면 래더가 자동으로 생성됩니다.</li>
       <li><b>행 추가</b> <kbd>⌘</kbd> 또는 <kbd>Ctrl</kbd> + <kbd>Enter</kbd>로 현재 행 아래에 빈 행을 만들고, 바로 명령어를 이어서 입력합니다. 예: <kbd>LD X0</kbd> → <kbd>OR Y20</kbd> → <kbd>ANI X1</kbd> → <kbd>OUT Y20</kbd>.</li>
@@ -332,13 +333,25 @@ dialog::backdrop{background:rgba(8,14,20,.55)}
     <section class="panel io outputs" aria-label="출력 단자">
       <div class="ph"><h2>출력 단자</h2><span class="sub">Y20–Y29</span></div>
       <div class="sec"><div class="tiles" id="yout"></div></div>
+      <div class="sec seg7-sec">
+        <div class="seg7-head">
+          <p class="lbl">7-SEGMENT</p>
+          <select id="seg7Mode" class="seg7-sel" aria-label="7세그먼트 동작 모드">
+            <option value="bcd" selected>BCD 2자리</option>
+            <option value="direct">직접 구동 (a~g)</option>
+          </select>
+        </div>
+        <div class="seg7-bezel" id="seg7Box" aria-label="7세그먼트 표시기"></div>
+        <p class="seg7-info" id="seg7Info">Y24–Y27 (십의 자리) · Y20–Y23 (일의 자리)</p>
+      </div>
     </section>
   </main>
 
   <section class="panel memory-panel" aria-label="메모리 상태">
-    <div class="ph"><h2>메모리 상태</h2><span class="sub">내부 릴레이와 래더에서 사용 중인 타이머·카운터</span></div>
+    <div class="ph"><h2>메모리 상태</h2><span class="sub">내부 릴레이, 데이터 레지스터(D), 사용 중인 타이머·카운터</span></div>
     <div class="memory-grid">
       <div class="mem-group"><p class="lbl">내부 릴레이 M0–M15</p><div class="mrow8" id="mrel"></div></div>
+      <div class="mem-group" id="regSec" hidden><p class="lbl">데이터 레지스터 D0–D15</p><div class="dregs" id="regs"></div></div>
       <div class="mem-group" id="memSec" hidden><p class="lbl">타이머 · 카운터</p><div class="mrows" id="mem"></div></div>
     </div>
   </section>
@@ -398,7 +411,7 @@ dialog::backdrop{background:rgba(8,14,20,.55)}
     <input id="cmd" type="text" spellcheck="false" autocapitalize="characters" aria-label="입력">
     <p class="dmsg" id="dlgMsg" aria-live="polite"></p>
     <p class="dnote" id="dlgHint"></p>
-    <p class="dnote" id="dlgRef">LD/LDI/LDP/LDF 첫 접점 · AND/ANI/ANDP/ANDF 직렬 · OR/ORI/ORP/ORF 병렬 · LD…ORB 직렬 가지 병렬 · OUT/SET/RST/PLS/PLF 출력 · 타이머 <kbd>OUT T0 K30</kbd> · 카운터 <kbd>OUT C0 K5</kbd> · 새 행 <kbd>⌘/Ctrl</kbd>+<kbd>Enter</kbd> · 닫기 <kbd>Esc</kbd></p>
+    <p class="dnote" id="dlgRef">접점: LD/LDI/LDP/LDF · AND/ANI/ANDP/ANDF · OR/ORI/ORP/ORF · 비교 <kbd>LD= D0 K5</kbd> <kbd>AND&gt;= T0 K20</kbd> · 출력: OUT/SET/RST/PLS/PLF · 데이터 <kbd>MOV</kbd> <kbd>BCD</kbd> <kbd>BIN</kbd> <kbd>SEG</kbd> <kbd>INC</kbd> <kbd>DEC</kbd> <kbd>ADD</kbd> <kbd>SUB</kbd> <kbd>CMP</kbd> <kbd>ZCP</kbd> (+P 펄스) · 새 행 <kbd>⌘/Ctrl</kbd>+<kbd>Enter</kbd></p>
     <div class="dbtns"><button type="button" class="btn" id="dlgCancel">닫기</button><button type="submit" class="btn pri" id="dlgOk">입력</button></div>
   </form>
 </dialog>
@@ -412,7 +425,7 @@ dialog::backdrop{background:rgba(8,14,20,.55)}
     <p class="dnote">GX Works2 형식의 명령어 리스트를 한 줄에 하나씩 입력하세요. 주석(<kbd>;</kbd>), 스텝 번호, <kbd>END</kbd>를 포함해도 됩니다.</p>
     <textarea id="ilInput" rows="12" spellcheck="false" aria-label="명령어 리스트 입력" placeholder="; 자기유지 회로&#10;LD X0&#10;OR Y20&#10;ANI X1&#10;OUT Y20&#10;; 상승엣지 출력&#10;LDP X2&#10;SET Y21&#10;END"></textarea>
     <p class="dmsg" id="ilMsg" aria-live="polite"></p>
-    <p class="dnote">지원 명령어: LD/LDI/LDP/LDF · AND/ANI/ANDP/ANDF · OR/ORI/ORP/ORF · ORB · ANB · OUT/SET/RST/PLS/PLF · 출력 범위 <kbd>Y20~Y29</kbd></p>
+    <p class="dnote">지원 명령어: LD/AND/OR (+I/P/F) · 비교(LD=/&lt;&gt;/&gt;/&gt;=/&lt;/&lt;= 등) · ORB/ANB · OUT/SET/RST/PLS/PLF · MOV/BCD/BIN/SEG/INC/DEC/ADD/SUB/CMP/ZCP (+P) · 범위 <kbd>Y20~Y29</kbd>, <kbd>D0~D15</kbd>, <kbd>K2Y20</kbd></p>
     <div class="dbtns">
       <button type="button" class="btn" id="ilCancel">닫기</button>
       <button type="submit" class="btn pri" id="ilApply">래더 작성</button>
