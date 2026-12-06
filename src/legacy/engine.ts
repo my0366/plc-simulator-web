@@ -165,16 +165,19 @@ export function createLadderEngine(getProgram:()=>Program,state:RuntimeState,get
       case 'PLS':state.bits[address]=condition&&!rung._prev;rung._prev=condition;break;
       case 'PLF':state.bits[address]=!condition&&!!rung._prev;rung._prev=condition;break;
       case 'TON':{
-        const limit=output.p*100;
+        const preset=output.pr?Math.max(0,readWord(output.pr)):output.p;
+        const limit=preset*100;
         if(condition)state.acc[address]=Math.min((state.acc[address]||0)+dt,limit);
         else state.acc[address]=0;
         state.bits[address]=condition&&state.acc[address]>=limit;
         break;
       }
-      case 'CTU':
+      case 'CTU':{
+        const preset=output.pr?Math.max(0,readWord(output.pr)):output.p;
         if(condition&&!rung._prev)state.cnt[address]=Math.min((state.cnt[address]||0)+1,9999);
-        state.bits[address]=(state.cnt[address]||0)>=output.p;rung._prev=condition;
+        state.bits[address]=(state.cnt[address]||0)>=preset;rung._prev=condition;
         break;
+      }
     }
   }
 

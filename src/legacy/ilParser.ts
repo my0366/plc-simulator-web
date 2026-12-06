@@ -139,18 +139,24 @@ export function parseSingleCommand(text:string):ParsedCommand{
     if(!OUTPUT_TYPES[outType].includes(addr[0])){
       return {err:`${op} ${addr}는 사용할 수 없습니다. ${addr[0]==='X'?'입력(X)에는 출력할 수 없습니다.':'이 명령어로 쓸 수 있는 주소가 아닙니다.'}`};
     }
-    let preset=0,usedDefaultPreset=false;
+    let preset=0,presetReg:string|undefined,usedDefaultPreset=false;
     if(arg2){
-      const mk=/^K?(\d+)$/.exec(arg2);
-      if(!mk)return {err:'설정값은 K30처럼 입력합니다.'};
-      if(outType!=='TON'&&outType!=='CTU')return {err:'K 설정값은 타이머(T)와 카운터(C)에만 쓸 수 있습니다.'};
-      preset=Math.min(Number(mk[1]),36000);
+      if(outType!=='TON'&&outType!=='CTU')return {err:'설정값(K/D)은 타이머(T)와 카운터(C)에만 쓸 수 있습니다.'};
+      const norm2=normalizeOperand(arg2);
+      if(isValidAddress(norm2)&&norm2[0]==='D'){
+        presetReg=norm2;
+      }else{
+        const mk=/^K?(\d+)$/.exec(arg2);
+        if(!mk)return {err:'설정값은 K30 또는 D0처럼 입력합니다.'};
+        preset=Math.min(Number(mk[1]),36000);
+      }
     }else if(outType==='TON'){
       preset=30;usedDefaultPreset=true;
     }else if(outType==='CTU'){
       preset=5;usedDefaultPreset=true;
     }
-    return {kind:'o',op,output:{t:outType,a:addr,p:preset},usedDefaultPreset};
+    const output:Output=presetReg?{t:outType,a:addr,p:0,pr:presetReg}:{t:outType,a:addr,p:preset};
+    return {kind:'o',op,output,usedDefaultPreset};
   }
 
   return {err:`“${op}”는 알 수 없는 명령어입니다. LD/AND/OR 계열, 비교(LD= 등), OUT/SET/RST/PLS/PLF, MOV/BCD/BIN/SEG/INC/DEC/ADD/SUB/CMP/ZCP를 쓸 수 있습니다.`};

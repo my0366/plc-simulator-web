@@ -41,7 +41,12 @@ function validateOutput(candidate:any):Output|null{
     return {t:candidate.t as OutputType,a:args[args.length-1],p:0,args};
   }
   if(!OUTPUT_TYPES[candidate.t]||!isValidAddress(candidate.a)||!OUTPUT_TYPES[candidate.t].includes(candidate.a[0]))return null;
-  return {t:candidate.t as OutputType,a:candidate.a,p:Math.max(0,Math.min(36000,parseInt(candidate.p,10)||0))};
+  const out:Output={t:candidate.t as OutputType,a:candidate.a,p:Math.max(0,Math.min(36000,parseInt(candidate.p,10)||0))};
+  if((out.t==='TON'||out.t==='CTU')&&candidate.pr){
+    if(!isValidAddress(candidate.pr)||candidate.pr[0]!=='D')return null;
+    out.pr=candidate.pr;
+  }
+  return out;
 }
 
 /** Validate and normalize saved or imported ladder data before it enters the runtime. */

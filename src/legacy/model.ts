@@ -6,7 +6,7 @@ export type OutputType=
   |'MOV'|'MOVP'|'BCD'|'BCDP'|'BIN'|'BINP'|'SEG'|'SEGP'
   |'INC'|'INCP'|'DEC'|'DECP'|'ADD'|'ADDP'|'SUB'|'SUBP'
   |'CMP'|'CMPP'|'ZCP'|'ZCPP';
-export type Output={t:OutputType;a:string;p:number;args?:string[]};
+export type Output={t:OutputType;a:string;p:number;pr?:string;args?:string[]};
 export type Branch={to:number;cs:Contact[];_v?:boolean;_in?:boolean[]};
 export type Rung={note:string;cols:Contact[][];br?:Branch[];out?:Output|null;_prev?:boolean;_e?:boolean[];_eo?:boolean[];_cond?:boolean;_ui?:any};
 export type ScanConfig={step:number;X:Record<string,string>};

@@ -77,7 +77,7 @@ function outSVG(o){
   if(o.t==='TON'||o.t==='CTU'){
     s+=`<line class="w wo" x1="0" y1="28" x2="28" y2="28"/><line class="w wo" x1="132" y1="28" x2="${W}" y2="28"/>`;
     s+=`<rect class="osym box" x="28" y="5" width="104" height="46" rx="3"/>`;
-    s+=`<text class="addr" x="80" y="21" text-anchor="middle">${o.t} ${o.a}</text><text class="dyn" x="80" y="41" text-anchor="middle"></text>`;
+    s+=`<text class="addr" x="80" y="21" text-anchor="middle">${o.t} ${o.a}${o.pr?' '+o.pr:''}</text><text class="dyn" x="80" y="41" text-anchor="middle"></text>`;
   }else if(FUNC_OUTPUT_SPEC[o.t]){
     s+=`<line class="w wo" x1="0" y1="28" x2="14" y2="28"/><line class="w wo" x1="146" y1="28" x2="${W}" y2="28"/>`;
     s+=`<rect class="osym box" x="14" y="6" width="132" height="44" rx="3"/>`;
@@ -92,8 +92,9 @@ function outSVG(o){
   return s+'</svg>';
 }
 function dynText(o){
-  if(o.t==='TON')return `${((ST.acc[o.a]||0)/1000).toFixed(1)} / ${(o.p/10).toFixed(1)}s`;
-  if(o.t==='CTU')return `${ST.cnt[o.a]||0} / ${o.p}`;
+  const pre=o.pr?Math.max(0,ST.regs[o.pr]||0):o.p;
+  if(o.t==='TON')return `${((ST.acc[o.a]||0)/1000).toFixed(1)} / ${(pre/10).toFixed(1)}s`;
+  if(o.t==='CTU')return `${ST.cnt[o.a]||0} / ${pre}`;
   return '';
 }
 
@@ -376,6 +377,7 @@ function collectUsedD(){
     (r.br||[]).forEach(b=>b.cs.forEach(c=>{if(c.t==='CMP'){add(c.s1);add(c.s2);}}));
     if(r.out){
       add(r.out.a);
+      if(r.out.pr)add(r.out.pr);
       if(r.out.args)r.out.args.forEach(add);
     }
   });
@@ -406,10 +408,10 @@ function renderMem(){
 }
 function updateMem(){
   MEM.forEach(m=>{
-    const o=m.o;
+    const o=m.o,rawPre=o.pr?Math.max(0,ST.regs[o.pr]||0):o.p;
     let cur,pre;
-    if(o.t==='TON'){cur=(ST.acc[o.a]||0)/1000;pre=o.p/10;m.v.textContent=cur.toFixed(1)+' / '+pre.toFixed(1)+'s';}
-    else{cur=ST.cnt[o.a]||0;pre=o.p;m.v.textContent=cur+' / '+pre;}
+    if(o.t==='TON'){cur=(ST.acc[o.a]||0)/1000;pre=rawPre/10;m.v.textContent=cur.toFixed(1)+' / '+pre.toFixed(1)+'s';}
+    else{cur=ST.cnt[o.a]||0;pre=rawPre;m.v.textContent=cur+' / '+pre;}
     m.bar.style.width=Math.max(0,Math.min(100,pre>0?cur/pre*100:100))+'%';
     m.row.classList.toggle('done',!!ST.bits[o.a]);
   });
@@ -459,7 +461,7 @@ function ilLines(){
     const o=r.out;
     if(o){
       if(!r.cols.length)L.push(['LD','SM400']);
-      if(o.t==='TON'||o.t==='CTU')L.push(['OUT',o.a+' K'+o.p]);
+      if(o.t==='TON'||o.t==='CTU')L.push(['OUT',o.a+' '+(o.pr||'K'+o.p)]);
       else if(FUNC_OUTPUT_SPEC[o.t])L.push([o.t,(o.args||[]).join(' ')]);
       else L.push([o.t,o.a]);
     }
@@ -629,7 +631,7 @@ function cellText(s){
   const r=prog.rungs[s.r];
   if(s.k==='o'){
     const o=r.out;if(!o)return '';
-    if(o.t==='TON'||o.t==='CTU')return `OUT ${o.a} K${o.p}`;
+    if(o.t==='TON'||o.t==='CTU')return `OUT ${o.a} ${o.pr||'K'+o.p}`;
     if(FUNC_OUTPUT_SPEC[o.t])return `${o.t} ${(o.args||[]).join(' ')}`;
     return `${o.t} ${o.a}`;
   }
