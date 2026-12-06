@@ -28,12 +28,15 @@ const OUTPUT_OPS:Record<string,OutputType>={
 const CONCAT_RE=/^(LDI|LDP|LDF|LD|ANI|ANDP|ANDF|AND|ORI|ORP|ORF|OR|OUT|SET|RST|PLS|PLF|TON|CTU)([XYMTCD]\d+|SM400)$/;
 const CMP_CONTACT_RE=/^(LD|AND|OR)(=|<>|>=|<=|>|<)$/;
 const CMP_OP_SET=new Set<string>(CMP_OPS);
+const ARITH_ALIAS:Record<string,string>={
+  ADD:'+',ADDP:'+P',SUB:'-',SUBP:'-P',MUL:'*',MULP:'*P',DIV:'/',DIVP:'/P'
+};
 
 export type ParsedCommand=
   |{err:string}
   |{err?:undefined;kind:'block';op:'ORB'|'ANB'}
   |{err?:undefined;kind:'sm400';op:'LD'}
-  |{err?:undefined;kind:'c';role:'LD'|'AND'|'OR';op:string;contact:Contact}
+  |{err?:undefined;kind:'c';role:'LD'|'AND'|'OR'|'AUTO';op:string;contact:Contact}
   |{err?:undefined;kind:'o';op:string;output:Output;usedDefaultPreset?:boolean};
 
 function cloneBlock(block:Block):Block{
@@ -62,12 +65,22 @@ export function parseSingleCommand(text:string):ParsedCommand{
     return {kind:'block',op};
   }
 
+  // Bare comparison contact (GX Works2 direct entry): "<= K30 T0", ">= K80 T0", "= D0 K5"
+  if(CMP_OP_SET.has(op)){
+    if(tokens.length!==3)return {err:`${op} 뒤에 비교 대상 2개가 필요합니다. 예: ${op} K30 T0`};
+    const s1=normalizeOperand(tokens[1]);
+    const s2=normalizeOperand(tokens[2]);
+    if(!isValidWordSource(s1))return {err:`“${tokens[1]}”은 비교할 수 없는 값/디바이스입니다. (D0~D15, T0~T15, C0~C15, K상수, H상수, K1X0 등)`};
+    if(!isValidWordSource(s2))return {err:`“${tokens[2]}”은 비교할 수 없는 값/디바이스입니다. (D0~D15, T0~T15, C0~C15, K상수, H상수, K1X0 등)`};
+    return {kind:'c',role:'AUTO',op,contact:{t:'CMP',a:'',op:op as CmpOp,s1,s2}};
+  }
+
   // Comparison contact: LD=, AND>=, OR<, etc.
   const cmpMatch=CMP_CONTACT_RE.exec(op);
   if(cmpMatch){
     const role=cmpMatch[1] as 'LD'|'AND'|'OR';
     const cmpOp=cmpMatch[2] as CmpOp;
-    if(tokens.length!==3)return {err:`${op} 뒤에 비교 대상 2개가 필요합니다. 예: ${op} D0 K5`};
+    if(tokens.length!==3)return {err:`${op} 뒤에 비교 대상 2개가 필요합니다. 예: ${op} K30 T0`};
     const s1=normalizeOperand(tokens[1]);
     const s2=normalizeOperand(tokens[2]);
     if(!isValidWordSource(s1))return {err:`“${tokens[1]}”은 비교할 수 없는 값/디바이스입니다. (D0~D15, T0~T15, C0~C15, K상수, H상수, K1X0 등)`};
@@ -75,23 +88,29 @@ export function parseSingleCommand(text:string):ParsedCommand{
     return {kind:'c',role,op,contact:{t:'CMP',a:'',op:cmpOp,s1,s2}};
   }
 
-  // Functional output instructions: MOV, BCD, BIN, SEG, INC, DEC, ADD, SUB, CMP, ZCP (+ P suffix)
+  // Functional output instructions: MOV, BCD, BIN, SEG, INC, DEC, +, -, *, /, CMP, ZCP (+ P suffix)
+  if(ARITH_ALIAS[op])op=ARITH_ALIAS[op];
   const funcSpec=FUNC_OUTPUT_SPEC[op];
   if(funcSpec){
-    const need=funcSpec.args.length;
-    if(tokens.length-1!==need){
+    const given=tokens.length-1;
+    const expected=given===funcSpec.args.length
+      ?funcSpec.args
+      :(funcSpec.altArgs&&given===funcSpec.altArgs.length?funcSpec.altArgs:null);
+    if(!expected){
       const sample=op.startsWith('INC')||op.startsWith('DEC')?`${op} D0`
-        :op.startsWith('ADD')||op.startsWith('SUB')?`${op} D0 K1 D0`
+        :op.startsWith('+')||op.startsWith('-')?`${op} K1 D0 또는 ${op} D0 K1 D2`
+        :op.startsWith('*')||op.startsWith('/')?`${op} D0 K2 D2`
         :op.startsWith('CMP')?`${op} D0 K10 M0`
         :op.startsWith('ZCP')?`${op} K10 K20 D0 M0`
         :`${op} D0 K2Y20`;
-      return {err:`${op}는 피연산자 ${need}개가 필요합니다. 예: ${sample}`};
+      const countTxt=funcSpec.altArgs?`${funcSpec.args.length}개 또는 ${funcSpec.altArgs.length}개`:`${funcSpec.args.length}개`;
+      return {err:`${op}는 피연산자 ${countTxt}가 필요합니다. 예: ${sample}`};
     }
     const args:string[]=[];
-    for(let i=0;i<need;i++){
+    for(let i=0;i<expected.length;i++){
       const raw=tokens[i+1];
       const norm=normalizeOperand(raw);
-      const kind=funcSpec.args[i];
+      const kind=expected[i];
       if(kind==='src'&&!isValidWordSource(norm)){
         return {err:`“${raw}”은 올바른 소스(S)가 아닙니다. (D0~D15, T/C, K상수, H상수, K1X0/K2Y20 등)`};
       }
@@ -180,7 +199,7 @@ export function parseInstructionList(text:string):ParseILResult{
     const rawLine=lines[idx].trim();
     if(!rawLine)continue;
 
-    const withoutStep=rawLine.replace(/^\d+\s+(?=(?:;|\/\/|#|[A-Za-z]))/,'');
+    const withoutStep=rawLine.replace(/^\d+\s+(?=(?:;|\/\/|#|[A-Za-z=<>+\-*\/]))/,'');
     if(withoutStep.startsWith(';')||withoutStep.startsWith('//')||withoutStep.startsWith('#')){
       const cleaned=withoutStep.replace(/^(;|\/\/|#)+\s*/,'').replace(/^R\d+\s*[·:]?\s*/i,'').trim();
       if(cleaned)pendingNote=cleaned.slice(0,60);
@@ -232,10 +251,11 @@ export function parseInstructionList(text:string):ParseILResult{
 
     if(parsed.kind==='c'){
       const ct=parsed.contact;
-      if(parsed.role==='LD'){
+      const role=parsed.role==='AUTO'?(hasOutput||!stack.length?'LD':'AND'):parsed.role;
+      if(role==='LD'){
         if(hasOutput){stack=[];hasOutput=false;}
         stack.push({cols:[[ct]],br:[]});
-      }else if(parsed.role==='AND'){
+      }else if(role==='AND'){
         if(hasOutput)return fail(lineNo,rawLine,`출력 뒤에 ${parsed.op}를 쓰려면 먼저 LD 계열 명령어로 새 행을 시작하세요.`);
         if(!stack.length)return fail(lineNo,rawLine,`${parsed.op} 앞에 LD 계열 명령어가 필요합니다.`);
         const top=stack[stack.length-1];

@@ -123,12 +123,35 @@ export function createLadderEngine(getProgram:()=>Program,state:RuntimeState,get
         case 'DEC':
           writeWord(args[0],readWord(args[0])-1);
           break;
-        case 'ADD':
-          writeWord(args[2],readWord(args[0])+readWord(args[1]));
+        case '+':
+          if(args.length===2)writeWord(args[1],readWord(args[1])+readWord(args[0]));
+          else writeWord(args[2],readWord(args[0])+readWord(args[1]));
           break;
-        case 'SUB':
-          writeWord(args[2],readWord(args[0])-readWord(args[1]));
+        case '-':
+          if(args.length===2)writeWord(args[1],readWord(args[1])-readWord(args[0]));
+          else writeWord(args[2],readWord(args[0])-readWord(args[1]));
           break;
+        case '*':{
+          const prod=readWord(args[0])*readWord(args[1]);
+          writeWord(args[2],prod&0xffff);
+          if(args[2][0]==='D'){
+            const next=Number(args[2].slice(1))+1;
+            if(next<=15)writeWord('D'+next,(prod>>16)&0xffff);
+          }
+          break;
+        }
+        case '/':{
+          const divisor=readWord(args[1]);
+          if(divisor!==0){
+            const dividend=readWord(args[0]);
+            writeWord(args[2],Math.trunc(dividend/divisor));
+            if(args[2][0]==='D'){
+              const next=Number(args[2].slice(1))+1;
+              if(next<=15)writeWord('D'+next,dividend%divisor);
+            }
+          }
+          break;
+        }
         case 'CMP':{
           const v1=readWord(args[0]),v2=readWord(args[1]);
           const dst=args[2],g=dst[0],n=Number(dst.slice(1));

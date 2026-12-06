@@ -4,7 +4,8 @@ export type Contact={t:ContactType;a:string;op?:CmpOp;s1?:string;s2?:string;_v?:
 export type OutputType=
   |'OUT'|'SET'|'RST'|'PLS'|'PLF'|'TON'|'CTU'
   |'MOV'|'MOVP'|'BCD'|'BCDP'|'BIN'|'BINP'|'SEG'|'SEGP'
-  |'INC'|'INCP'|'DEC'|'DECP'|'ADD'|'ADDP'|'SUB'|'SUBP'
+  |'INC'|'INCP'|'DEC'|'DECP'
+  |'+'|'+P'|'-'|'-P'|'*'|'*P'|'/'|'/P'
   |'CMP'|'CMPP'|'ZCP'|'ZCPP';
 export type Output={t:OutputType;a:string;p:number;pr?:string;args?:string[]};
 export type Branch={to:number;cs:Contact[];_v?:boolean;_in?:boolean[]};
@@ -34,15 +35,18 @@ export const GROUPS=[
 export const ADDRESS_COUNTS:Record<string,number>={X:8,Y:10,M:16,T:16,C:16,D:16};
 export const OUTPUT_TYPES:Record<string,string>={OUT:'YM',SET:'YM',RST:'YMTCD',PLS:'YM',PLF:'YM',TON:'T',CTU:'C'};
 export const CMP_OPS:readonly CmpOp[]=['=','<>','>','>=','<','<='];
-export const FUNC_OUTPUT_SPEC:Record<string,{args:('src'|'dst'|'bit3')[];pulse?:boolean}>={
+export type FuncArgKind='src'|'dst'|'bit3';
+export const FUNC_OUTPUT_SPEC:Record<string,{args:FuncArgKind[];altArgs?:FuncArgKind[];pulse?:boolean}>={
   MOV:{args:['src','dst']},MOVP:{args:['src','dst'],pulse:true},
   BCD:{args:['src','dst']},BCDP:{args:['src','dst'],pulse:true},
   BIN:{args:['src','dst']},BINP:{args:['src','dst'],pulse:true},
   SEG:{args:['src','dst']},SEGP:{args:['src','dst'],pulse:true},
   INC:{args:['dst']},INCP:{args:['dst'],pulse:true},
   DEC:{args:['dst']},DECP:{args:['dst'],pulse:true},
-  ADD:{args:['src','src','dst']},ADDP:{args:['src','src','dst'],pulse:true},
-  SUB:{args:['src','src','dst']},SUBP:{args:['src','src','dst'],pulse:true},
+  '+':{args:['src','dst'],altArgs:['src','src','dst']},'+P':{args:['src','dst'],altArgs:['src','src','dst'],pulse:true},
+  '-':{args:['src','dst'],altArgs:['src','src','dst']},'-P':{args:['src','dst'],altArgs:['src','src','dst'],pulse:true},
+  '*':{args:['src','src','dst']},'*P':{args:['src','src','dst'],pulse:true},
+  '/':{args:['src','src','dst']},'/P':{args:['src','src','dst'],pulse:true},
   CMP:{args:['src','src','bit3']},CMPP:{args:['src','src','bit3'],pulse:true},
   ZCP:{args:['src','src','src','bit3']},ZCPP:{args:['src','src','src','bit3'],pulse:true}
 };

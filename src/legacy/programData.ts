@@ -29,10 +29,14 @@ function validateOutput(candidate:any):Output|null{
   if(!candidate||typeof candidate.t!=='string')return null;
   const spec=FUNC_OUTPUT_SPEC[candidate.t];
   if(spec){
-    if(!Array.isArray(candidate.args)||candidate.args.length!==spec.args.length)return null;
+    if(!Array.isArray(candidate.args))return null;
+    const expected=candidate.args.length===spec.args.length
+      ?spec.args
+      :(spec.altArgs&&candidate.args.length===spec.altArgs.length?spec.altArgs:null);
+    if(!expected)return null;
     const args:string[]=[];
-    for(let i=0;i<spec.args.length;i++){
-      const kind=spec.args[i],val=candidate.args[i];
+    for(let i=0;i<expected.length;i++){
+      const kind=expected[i],val=candidate.args[i];
       if(kind==='src'&&!isValidWordSource(val))return null;
       if(kind==='dst'&&!isValidWordDest(val))return null;
       if(kind==='bit3'&&!isValidBit3Dest(val))return null;

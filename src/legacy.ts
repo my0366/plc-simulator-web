@@ -16,7 +16,7 @@ let prog:Program={rungs:[],tags:{},xmode:[],scn:{step:500,X:{}}};
 const ST:RuntimeState={run:true,live:false,scans:0,t:0,X:Array(8).fill(false),xs:Array(8).fill(false),bits:{},regs:{},acc:{},cnt:{},sel:null,pt:[],hold:[]};
 let SIGS:string[]=[];
 const engine=createLadderEngine(()=>prog,ST,()=>SIGS);
-const {runScan,runtimeReset,snapshot:snapState}=engine;
+const {readWord,runScan,runtimeReset,snapshot:snapState}=engine;
 
 /* ---------- persistence ---------- */
 const KEY='plc-ladder-sim-v1';
@@ -42,10 +42,13 @@ function contactArg(c){return c.t==='CMP'?`${c.s1} ${c.s2}`:c.a;}
 function contactBody(c,W){
   const m=W/2;
   if(c.t==='CMP'){
-    let s=`<line class="w wa" x1="0" y1="28" x2="10" y2="28"/><line class="w wb" x1="${W-10}" y1="28" x2="${W}" y2="28"/>`;
-    s+=`<path class="sym slash" d="M 16 14 L 10 14 L 10 42 L 16 42"/><path class="sym slash" d="M ${W-16} 14 L ${W-10} 14 L ${W-10} 42 L ${W-16} 42"/>`;
-    s+=`<text class="addr" x="${m}" y="25" text-anchor="middle">${esc(c.op+' '+c.s1)}</text>`;
-    s+=`<text class="dyn" x="${m}" y="40" text-anchor="middle">${esc(c.s2)}</text>`;
+    let s=`<line class="w wa" x1="0" y1="28" x2="8" y2="28"/><line class="w wb" x1="${W-8}" y1="28" x2="${W}" y2="28"/>`;
+    s+=`<path class="sym slash" d="M 14 14 L 8 14 L 8 42 L 14 42"/><path class="sym slash" d="M ${W-14} 14 L ${W-8} 14 L ${W-8} 42 L ${W-14} 42"/>`;
+    s+=`<text class="addr" x="24" y="32" text-anchor="middle">${esc(c.op)}</text>`;
+    s+=`<text class="addr" x="${Math.round(W*0.47)}" y="32" text-anchor="middle">${esc(c.s1)}</text>`;
+    s+=`<text class="addr" x="${Math.round(W*0.77)}" y="32" text-anchor="middle">${esc(c.s2)}</text>`;
+    s+=`<text class="tg2 cv1" x="${Math.round(W*0.47)}" y="50" text-anchor="middle"></text>`;
+    s+=`<text class="tg2 cv2" x="${Math.round(W*0.77)}" y="50" text-anchor="middle"></text>`;
     return s;
   }
   let s=`<line class="w wa" x1="0" y1="28" x2="${m-7}" y2="28"/><line class="w wb" x1="${m+7}" y1="28" x2="${W}" y2="28"/>`;
@@ -114,10 +117,10 @@ function renderLadder(){
       </div></div>`;
     const body=div('rung-b'),wrap=div('rungbox'),row=div('rungrow');
     const brs=r.br||[];
-    const colW=r.cols.map(col=>col.some(c=>c.t==='CMP')?112:84);
+    const colW=r.cols.map(col=>col.some(c=>c.t==='CMP')?136:84);
     brs.slice().sort((a,b)=>a.to-b.to).forEach(b=>{
       let tot=0;for(let i=0;i<=b.to;i++)tot+=colW[i];
-      const need=b.cs.reduce((sum,c)=>sum+(c.t==='CMP'?112:84),0);
+      const need=b.cs.reduce((sum,c)=>sum+(c.t==='CMP'?136:84),0);
       if(need>tot)colW[b.to]+=need-tot;
     });
     const rowH=Math.max(56,...r.cols.map(c=>c.length*56));
@@ -131,7 +134,7 @@ function renderLadder(){
         b.style.width=colW[ci]+'px';
         b.setAttribute('aria-label',`렁 ${ri+1} ${c.t==='CMP'?contactLabel(c):c.a+' '+contactLabel(c)}`);
         b.innerHTML=contactSVG(c,col.length,ki,colW[ci]);
-        cells.push({c,wa:b.querySelector('.wa'),wb:b.querySelector('.wb'),vl:b.querySelector('.vl'),vr:b.querySelector('.vr'),syms:b.querySelectorAll('.sym')});
+        cells.push({c,wa:b.querySelector('.wa'),wb:b.querySelector('.wb'),vl:b.querySelector('.vl'),vr:b.querySelector('.vr'),syms:b.querySelectorAll('.sym'),cv1:b.querySelector('.cv1'),cv2:b.querySelector('.cv2')});
         cd.append(b);
       });
       ui.cols.push(cells);row.append(cd);
@@ -160,7 +163,7 @@ function renderLadder(){
         bt.style.width=sw+'px';
         bt.setAttribute('aria-label',`행 ${ri+1} 병렬 가지 ${bi+1} ${ki+1}번째 ${c.t==='CMP'?contactLabel(c):c.a+' '+contactLabel(c)}`);
         bt.innerHTML=brSVG(c,sw,ki===0,ki===n-1,up);
-        cells.push({c,wa:bt.querySelector('.wa'),wb:bt.querySelector('.wb'),vl:bt.querySelector('.vl'),vr:bt.querySelector('.vr'),syms:bt.querySelectorAll('.sym')});
+        cells.push({c,wa:bt.querySelector('.wa'),wb:bt.querySelector('.wb'),vl:bt.querySelector('.vl'),vr:bt.querySelector('.vr'),syms:bt.querySelectorAll('.sym'),cv1:bt.querySelector('.cv1'),cv2:bt.querySelector('.cv2')});
         brow.append(bt);
       });
       wrap.append(brow);ui.br.push(cells);
@@ -168,6 +171,11 @@ function renderLadder(){
     body.append(wrap);sec.append(body);host.append(sec);
     r._ui=ui;
   });
+}
+function updateCmpVals(o){
+  if(o.c.t!=='CMP')return;
+  if(o.cv1)o.cv1.textContent=o.c.s1&&!/^[KH]/.test(o.c.s1)?String(readWord(o.c.s1)):'';
+  if(o.cv2)o.cv2.textContent=o.c.s2&&!/^[KH]/.test(o.c.s2)?String(readWord(o.c.s2)):'';
 }
 function updateFlow(){
   const live=ST.live;
@@ -183,6 +191,7 @@ function updateFlow(){
         if(o.vl)o.vl.classList.toggle('on',!!ein);
         if(o.vr)o.vr.classList.toggle('on',!!eout);
         o.syms.forEach(s=>s.classList.toggle('closed',!!(ok&&o.c._v)));
+        updateCmpVals(o);
       });
     });
     (r.br||[]).forEach((b,bi)=>{
@@ -194,6 +203,7 @@ function updateFlow(){
         if(o.vl)o.vl.classList.toggle('on',!!ok);
         if(o.vr)o.vr.classList.toggle('on',!!(ok&&b._v));
         o.syms.forEach(s=>s.classList.toggle('closed',!!(ok&&o.c._v)));
+        updateCmpVals(o);
       });
     });
     const cond=!!(ok&&r._cond),o=r.out;
@@ -708,19 +718,20 @@ function execCmd(text){
     msg=`행 ${s.r+1} 출력을 ${cellText(ST.sel)}(으)로 설정했습니다.`+(c.usedDefaultPreset?` 설정값은 기본 K${c.output.p}입니다.`:'');
   }else{
     const ct=c.contact,op=c.op,label=op+' '+contactArg(ct),last=r.cols.length-1;
+    const role=c.role==='AUTO'?(r.cols.length?'AND':'LD'):c.role;
     if(edit){
       if(s.k==='c')r.cols[s.ci][s.ki]=ct;
       else if(s.k==='b')r.br[s.bi].cs[s.ki]=ct;
-      else return say('출력 칸에서는 출력/응용 명령어(OUT/MOV/BCD 등)로 수정합니다.',true);
+      else return say('출력 칸에서는 출력/응용 명령어(OUT/MOV/BCD/+/- 등)로 수정합니다.',true);
       msg=`행 ${s.r+1} 접점을 ${label}(으)로 수정했습니다.`;
-    }else if(c.role==='LD'){
+    }else if(role==='LD'){
       if(!r.cols.length){r.cols.push([ct]);ST.sel={k:'c',r:s.r,ci:0,ki:0};msg=`행 ${s.r+1}에 ${label}를 추가했습니다.`;}
       else{
         if(r.br.length>=4)return say('병렬 가지는 한 행에 4개까지 만들 수 있습니다.',true);
         r.br.push({to:last,cs:[ct]});ST.sel={k:'b',r:s.r,bi:r.br.length-1,ki:0};
         msg=`${label}로 병렬 가지를 시작했습니다. AND 계열로 이어 붙이고 ORB로 합치세요.`;
       }
-    }else if(c.role==='AND'){
+    }else if(role==='AND'){
       if(!r.cols.length)return say(`${op} 앞에 LD 계열로 첫 접점을 먼저 입력하세요.`,true);
       if(s.k==='b'){
         const b=r.br[s.bi];
