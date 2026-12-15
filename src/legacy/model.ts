@@ -66,7 +66,7 @@ export const MAX_RUNG_COUNT=40;
 export const MAX_PARALLEL_OUTS=6;
 export const SCAN_COLUMNS=40;
 
-export function isValidSM(address:unknown):address is string{
+export function isValidSM(address:unknown):boolean{
   return typeof address==='string'&&Object.prototype.hasOwnProperty.call(SM_RELAYS,address);
 }
 
