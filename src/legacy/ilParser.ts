@@ -29,7 +29,7 @@ const OUTPUT_OPS:Record<string,OutputType>={
 };
 
 const CONCAT_RE=/^(LDI|LDP|LDF|LD|ANI|ANDP|ANDF|AND|ORI|ORP|ORF|OR|OUT|SET|RST|PLS|PLF|TON|CTU)(SM\d+|[XYMTCD]\d+)$/;
-const CMP_CONCAT_RE=/^((?:LD|AND|OR)?(?:<>|>=|<=|=|>|<))(.+)$/;
+const CMP_CONCAT_RE=/^((?:LD|AND|OR)?(?:<>|>=|<=|=|>|<))([A-Z0-9-].*)$/;
 const ARITH_CONCAT_RE=/^([+\-*/]P?)(K-?\d+|H[0-9A-F]+|K[1-4][XYM]\d+|[XYMTCD]\d+)$/;
 const CMP_CONTACT_RE=/^(LD|AND|OR)(=|<>|>=|<=|>|<)$/;
 const CMP_OP_SET=new Set<string>(CMP_OPS);
@@ -63,12 +63,14 @@ export function parseSingleCommand(text:string):ParsedCommand{
     tokens.splice(0,2,tokens[0]+tokens[1]);
   }
   // Support no-space forms like "<=K20 D0", "LD<=K20 D0", "+K5 D0", "+PK5 D0"
-  const cmpConcat=CMP_CONCAT_RE.exec(tokens[0]);
-  if(cmpConcat){
-    tokens.splice(0,1,cmpConcat[1],cmpConcat[2]);
-  }else{
-    const arithConcat=ARITH_CONCAT_RE.exec(tokens[0]);
-    if(arithConcat)tokens.splice(0,1,arithConcat[1],arithConcat[2]);
+  if(!CMP_OP_SET.has(tokens[0])&&!CMP_CONTACT_RE.test(tokens[0])){
+    const cmpConcat=CMP_CONCAT_RE.exec(tokens[0]);
+    if(cmpConcat){
+      tokens.splice(0,1,cmpConcat[1],cmpConcat[2]);
+    }else{
+      const arithConcat=ARITH_CONCAT_RE.exec(tokens[0]);
+      if(arithConcat)tokens.splice(0,1,arithConcat[1],arithConcat[2]);
+    }
   }
 
   let op=tokens[0];
