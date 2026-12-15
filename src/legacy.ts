@@ -6,7 +6,7 @@ import {parseInstructionList, parseSingleCommand} from './legacy/ilParser';
 import {cloneExample, validateProgram} from './legacy/programData';
 import {createTimeChart} from './legacy/timeChart';
 import type {Program, RuntimeState} from './legacy/model';
-import {ADDRESS_COUNTS as GN, FUNC_OUTPUT_SPEC, groupAddresses, GROUPS, MAX_RUNG_COUNT as MAXR, OUTPUT_TYPES as OUT_ALLOWED} from './legacy/model';
+import {ADDRESS_COUNTS as GN, FUNC_OUTPUT_SPEC, groupAddresses, GROUPS, MAX_PARALLEL_OUTS, MAX_RUNG_COUNT as MAXR, OUTPUT_TYPES as OUT_ALLOWED, SM_RELAYS} from './legacy/model';
 (function(){
 'use strict';
 const $=(id:string):any=>document.getElementById(id);
@@ -56,7 +56,7 @@ function contactBody(c,W){
   if(c.t==='NC')s+=`<line class="sym slash" x1="${m-12}" y1="40" x2="${m+12}" y2="16"/>`;
   else if(c.t==='P')s+=`<line class="sym slash" x1="${m}" y1="36" x2="${m}" y2="20"/><polyline class="sym slash" points="${m-4},25 ${m},20 ${m+4},25"/>`;
   else if(c.t==='F')s+=`<line class="sym slash" x1="${m}" y1="20" x2="${m}" y2="36"/><polyline class="sym slash" points="${m-4},31 ${m},36 ${m+4},31"/>`;
-  const sub=prog.tags[c.a]||contactLabel(c);
+  const sub=prog.tags[c.a]||SM_RELAYS[c.a]||contactLabel(c);
   return s+`<text class="addr" x="${m}" y="11" text-anchor="middle">${c.a}</text><text class="tg2" x="${m}" y="52" text-anchor="middle">${esc(sub)}</text>`;
 }
 function contactSVG(c,n,i,W){
@@ -74,9 +74,13 @@ function brSVG(c,W,first,last,up){
   if(last)s+=`<line class="w vr" x1="${W-1}" x2="${W-1}" y1="${-up}" y2="28"/>`;
   return s+contactBody(c,W)+'</svg>';
 }
-function outSVG(o){
+function outSVG(o,n,i){
   const W=160,H=56;
   let s=`<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">`;
+  if(n>1){
+    const y1=i>0?0:28,y2=i<n-1?H:28;
+    s+=`<line class="w vl" x1="1" x2="1" y1="${y1}" y2="${y2}"/><line class="w vr" x1="${W-1}" x2="${W-1}" y1="${y1}" y2="${y2}"/>`;
+  }
   if(o.t==='TON'||o.t==='CTU'){
     s+=`<line class="w wo" x1="0" y1="28" x2="28" y2="28"/><line class="w wo" x1="132" y1="28" x2="${W}" y2="28"/>`;
     s+=`<rect class="osym box" x="28" y="5" width="104" height="46" rx="3"/>`;
@@ -123,8 +127,9 @@ function renderLadder(){
       const need=b.cs.reduce((sum,c)=>sum+(c.t==='CMP'?136:84),0);
       if(need>tot)colW[b.to]+=need-tot;
     });
-    const rowH=Math.max(56,...r.cols.map(c=>c.length*56));
-    const ui={rail:div('rail'),cols:[],br:[],fill:div('fill'),out:null};
+    const outs=r.outs||[];
+    const rowH=Math.max(56,...r.cols.map(c=>c.length*56),outs.length*56);
+    const ui={rail:div('rail'),cols:[],br:[],fill:div('fill'),outs:[]};
     row.append(ui.rail);
     r.cols.forEach((col,ci)=>{
       const cd=div('col'),cells=[];
@@ -140,17 +145,24 @@ function renderLadder(){
       ui.cols.push(cells);row.append(cd);
     });
     row.append(ui.fill);
-    const ob=document.createElement('button');ob.type='button';ob.className='cell out';
-    ob.dataset.k='o';ob.dataset.r=ri;
-    if(r.out){
-      ob.setAttribute('aria-label',`행 ${ri+1} 출력 ${r.out.t} ${r.out.args?r.out.args.join(' '):r.out.a}`);
-      ob.innerHTML=outSVG(r.out);
+    const oc=div('col outcol');
+    if(outs.length){
+      outs.forEach((o,oi)=>{
+        const ob=document.createElement('button');ob.type='button';ob.className='cell out';
+        ob.dataset.k='o';ob.dataset.r=ri;ob.dataset.oi=oi;
+        ob.setAttribute('aria-label',`행 ${ri+1} 출력 ${outs.length>1?(oi+1)+' ':''}${o.t} ${o.args?o.args.join(' '):o.a}`);
+        ob.innerHTML=outSVG(o,outs.length,oi);
+        ui.outs.push({o,wires:ob.querySelectorAll('.wo'),vl:ob.querySelector('.vl'),vr:ob.querySelector('.vr'),syms:ob.querySelectorAll('.osym'),dyn:ob.querySelector('.dyn')});
+        oc.append(ob);
+      });
     }else{
+      const ob=document.createElement('button');ob.type='button';ob.className='cell out';
+      ob.dataset.k='o';ob.dataset.r=ri;ob.dataset.oi=0;
       ob.setAttribute('aria-label',`행 ${ri+1} 출력 비어 있음`);
       ob.innerHTML='<svg viewBox="0 0 160 56" width="160" height="56" aria-hidden="true"><rect class="ph" x="22" y="10" width="116" height="36" rx="4"/><text class="tg2" x="80" y="32" text-anchor="middle">OUT Y20 처럼 입력</text></svg>';
+      oc.append(ob);
     }
-    ui.out={wires:ob.querySelectorAll('.wo'),syms:ob.querySelectorAll('.osym'),dyn:ob.querySelector('.dyn')};
-    row.append(ob);
+    row.append(oc);
     const rr=div('rail');row.append(rr);
     wrap.append(row);
     brs.forEach((b,bi)=>{
@@ -206,13 +218,17 @@ function updateFlow(){
         updateCmpVals(o);
       });
     });
-    const cond=!!(ok&&r._cond),o=r.out;
+    const cond=!!(ok&&r._cond);
     ui.fill.classList.toggle('on',cond);
-    if(!o)return;
-    const lit=(o.t==='TON'||o.t==='CTU'||o.t==='PLS'||o.t==='PLF')?(live&&!!ST.bits[o.a]):cond;
-    ui.out.wires.forEach(w=>w.classList.toggle('on',cond));
-    ui.out.syms.forEach(s=>s.classList.toggle('closed',lit));
-    if(ui.out.dyn&&(o.t==='TON'||o.t==='CTU'))ui.out.dyn.textContent=dynText(o);
+    ui.outs.forEach(ou=>{
+      const o=ou.o;
+      const lit=(o.t==='TON'||o.t==='CTU'||o.t==='PLS'||o.t==='PLF')?(live&&!!ST.bits[o.a]):cond;
+      ou.wires.forEach(w=>w.classList.toggle('on',cond));
+      if(ou.vl)ou.vl.classList.toggle('on',cond);
+      if(ou.vr)ou.vr.classList.toggle('on',cond);
+      ou.syms.forEach(s=>s.classList.toggle('closed',lit));
+      if(ou.dyn&&(o.t==='TON'||o.t==='CTU'))ou.dyn.textContent=dynText(o);
+    });
   });
 }
 
@@ -224,7 +240,7 @@ function applySel(){
     if(s){
       if(s.k==='c')on=b.dataset.k==='c'&&+b.dataset.r===s.r&&+b.dataset.ci===s.ci&&+b.dataset.ki===s.ki;
       else if(s.k==='b')on=b.dataset.k==='b'&&+b.dataset.r===s.r&&+b.dataset.bi===s.bi&&+b.dataset.ki===s.ki;
-      else on=b.dataset.k==='o'&&+b.dataset.r===s.r;
+      else on=b.dataset.k==='o'&&+b.dataset.r===s.r&&+(b.dataset.oi||0)===(s.oi||0);
     }
     b.classList.toggle('sel',on);
   });
@@ -245,9 +261,14 @@ function validSel(){
   const r=prog.rungs[s.r];
   if(!r){ST.sel=null;return;}
   if(s.k==='c'&&!(r.cols[s.ci]&&r.cols[s.ci][s.ki]))ST.sel=null;
-  if(s.k==='b'&&!(r.br&&r.br[s.bi]&&r.br[s.bi].cs[s.ki]))ST.sel={k:'o',r:s.r};
+  if(s.k==='b'&&!(r.br&&r.br[s.bi]&&r.br[s.bi].cs[s.ki]))ST.sel={k:'o',r:s.r,oi:0};
+  if(s.k==='o'){
+    const maxOi=Math.max(0,(r.outs||[]).length-1);
+    if((s.oi||0)>maxOi)s.oi=maxOi;
+  }
 }
 function normBr(r){
+  r.outs=r.outs||[];
   r.br=(r.br||[]).filter(b=>b&&b.cs&&b.cs.length);
   if(!r.cols.length){
     if(r.br.length)r.cols=r.br[0].cs.slice(0,6).map(c=>[c]);
@@ -259,7 +280,7 @@ function selFromCell(c){
   const d=c.dataset;
   if(d.k==='c')return {k:'c',r:+d.r,ci:+d.ci,ki:+d.ki};
   if(d.k==='b')return {k:'b',r:+d.r,bi:+d.bi,ki:+d.ki};
-  return {k:'o',r:+d.r};
+  return {k:'o',r:+d.r,oi:+(d.oi||0)};
 }
 function setOutType(o,t){
   const prev=o.t;o.t=t;
@@ -385,17 +406,17 @@ function collectUsedD(){
   prog.rungs.forEach(r=>{
     r.cols.forEach(col=>col.forEach(c=>{if(c.t==='CMP'){add(c.s1);add(c.s2);}}));
     (r.br||[]).forEach(b=>b.cs.forEach(c=>{if(c.t==='CMP'){add(c.s1);add(c.s2);}}));
-    if(r.out){
-      add(r.out.a);
-      if(r.out.pr)add(r.out.pr);
-      if(r.out.args)r.out.args.forEach(add);
-    }
+    (r.outs||[]).forEach(o=>{
+      add(o.a);
+      if(o.pr)add(o.pr);
+      if(o.args)o.args.forEach(add);
+    });
   });
   return [...used].sort((a,b)=>Number(a.slice(1))-Number(b.slice(1)));
 }
 function renderMem(){
   const seen={},list=[];
-  prog.rungs.forEach(r=>{const o=r.out;if(o&&(o.t==='TON'||o.t==='CTU')&&!seen[o.a]){seen[o.a]=1;list.push(o);}});
+  prog.rungs.forEach(r=>(r.outs||[]).forEach(o=>{if((o.t==='TON'||o.t==='CTU')&&!seen[o.a]){seen[o.a]=1;list.push(o);}}));
   list.sort((a,b)=>a.a<b.a?-1:1);
   $('memSec').hidden=!list.length;
   const host=$('mem');host.textContent='';MEM=[];
@@ -468,12 +489,14 @@ function ilLines(){
         }
       });
     });
-    const o=r.out;
-    if(o){
+    const outs=r.outs||[];
+    if(outs.length){
       if(!r.cols.length)L.push(['LD','SM400']);
-      if(o.t==='TON'||o.t==='CTU')L.push(['OUT',o.a+' '+(o.pr||'K'+o.p)]);
-      else if(FUNC_OUTPUT_SPEC[o.t])L.push([o.t,(o.args||[]).join(' ')]);
-      else L.push([o.t,o.a]);
+      outs.forEach(o=>{
+        if(o.t==='TON'||o.t==='CTU')L.push(['OUT',o.a+' '+(o.pr||'K'+o.p)]);
+        else if(FUNC_OUTPUT_SPEC[o.t])L.push([o.t,(o.args||[]).join(' ')]);
+        else L.push([o.t,o.a]);
+      });
     }
     out.push({n:ri+1,note:r.note,L});
   });
@@ -494,7 +517,7 @@ function renderIL(){
   let h='';
   blocks.forEach(b=>{
     h+=`<div class="ilr"><div class="c">R${b.n}${b.note?' · '+esc(b.note):''}</div>`;
-    b.L.forEach(([op,a])=>{h+=`<div class="ill"><b>${op}</b><span>${esc(a)}</span></div>`;});
+    b.L.forEach(([op,a])=>{h+=`<div class="ill"><b>${esc(op)}</b><span>${esc(a)}</span></div>`;});
     h+='</div>';
   });
   h+='<div class="ilr"><div class="ill"><b>END</b><span></span></div></div>';
@@ -556,7 +579,7 @@ $('bCopyIL').addEventListener('click',async()=>{
 });
 
 /* ---------- ladder events ---------- */
-const newRung=()=>({note:'',cols:[[{t:'NO',a:'X0'}]],out:{t:'OUT',a:'Y20',p:0}});
+const newRung=()=>({note:'',cols:[[{t:'NO',a:'X0'}]],outs:[{t:'OUT',a:'Y20',p:0}]});
 $('rungs').addEventListener('click',e=>{
   const cell=e.target.closest('.cell');
   if(cell){
@@ -566,7 +589,7 @@ $('rungs').addEventListener('click',e=>{
   }
   const b=e.target.closest('[data-act]');if(!b||b.disabled)return;
   const ri=+b.dataset.r,r=prog.rungs[ri],act=b.dataset.act;
-  if(act==='note'){ST.sel={k:'o',r:ri};applySel();openDlg('note');return;}
+  if(act==='note'){ST.sel={k:'o',r:ri,oi:0};applySel();openDlg('note');return;}
   if(act==='del'){prog.rungs.splice(ri,1);ST.sel=null;}
   else if(act==='up'&&ri>0){[prog.rungs[ri-1],prog.rungs[ri]]=[prog.rungs[ri],prog.rungs[ri-1]];ST.sel=null;}
   else if(act==='down'&&ri<prog.rungs.length-1){[prog.rungs[ri+1],prog.rungs[ri]]=[prog.rungs[ri],prog.rungs[ri+1]];ST.sel=null;}
@@ -627,7 +650,7 @@ function say(msg,isErr){
 function where(){
   const s=ST.sel;if(!s)return '';
   const r=prog.rungs[s.r];if(!r)return '';
-  if(s.k==='o')return `행 ${s.r+1} · 출력`;
+  if(s.k==='o')return `행 ${s.r+1} · 출력${(r.outs||[]).length>1?' '+((s.oi||0)+1):''}`;
   if(s.k==='b')return `행 ${s.r+1} · 병렬 가지 ${s.bi+1}의 ${s.ki+1}번째 접점`;
   return `행 ${s.r+1} · ${s.ci+1}번째 접점${r.cols[s.ci].length>1?' · 병렬 '+(s.ki+1):''}`;
 }
@@ -635,12 +658,12 @@ function updateCmdHint(){
   const el=$('cmdStat');
   el.classList.remove('err');
   const w=where();
-  el.textContent=w?`현재 위치: ${w} — Enter 수정 · 영문자 입력 · ⌘/Ctrl+Enter 행 추가 · ⌘/Ctrl+Z 되돌리기`:'접점이나 코일을 선택하거나, ⌘/Ctrl+Enter로 행을 추가하세요.';
+  el.textContent=w?`현재 위치: ${w} — Enter 수정 · 영문자/기호 입력 · ⌘/Ctrl+Enter 행 추가 · ⌘/Ctrl+Z 되돌리기`:'접점이나 코일을 선택하거나, ⌘/Ctrl+Enter로 행을 추가하세요.';
 }
 function cellText(s){
   const r=prog.rungs[s.r];
   if(s.k==='o'){
-    const o=r.out;if(!o)return '';
+    const o=(r.outs||[])[s.oi||0];if(!o)return '';
     if(o.t==='TON'||o.t==='CTU')return `OUT ${o.a} ${o.pr||'K'+o.p}`;
     if(FUNC_OUTPUT_SPEC[o.t])return `${o.t} ${(o.args||[]).join(' ')}`;
     return `${o.t} ${o.a}`;
@@ -695,27 +718,36 @@ function execCmd(text){
   const c=parseSingleCommand(text);
   if(c.err)return say(c.err,true);
   if(!prog.rungs.length){
-    prog.rungs.push({note:'',cols:[],br:[],out:null});ST.sel={k:'o',r:0};
+    prog.rungs.push({note:'',cols:[],br:[],outs:[]});ST.sel={k:'o',r:0,oi:0};
   }
   let s=ST.sel;
-  if(!s){s={k:'o',r:prog.rungs.length-1};ST.sel=s;}
+  if(!s){s={k:'o',r:prog.rungs.length-1,oi:0};ST.sel=s;}
   const r=prog.rungs[s.r];
   r.br=r.br||[];
+  r.outs=r.outs||[];
   const edit=ST.edit;
   let msg='';
   if(c.kind==='block'){
     if(c.op!=='ORB')return say('단일 입력 창에서는 ORB만 지원합니다. ANB는 “리스트로 작성”에서 사용할 수 있습니다.',true);
     if(edit)return say('ORB는 새로 입력할 때만 쓸 수 있습니다.',true);
     if(s.k!=='b')return say('ORB는 LD로 시작한 병렬 가지 뒤에서 입력합니다. 예: LD X0 → AND X1 → LD X2 → AND X3 → ORB → OUT Y20',true);
-    ST.sel={k:'o',r:s.r};
+    ST.sel={k:'o',r:s.r,oi:0};
     msg='ORB: 병렬 가지를 합쳤습니다. 이어서 AND 계열 또는 출력을 입력하세요.';
-  }else if(c.kind==='sm400'){
-    r.cols=[];r.br=[];ST.sel={k:'o',r:s.r};
-    msg=`행 ${s.r+1}을 상시 ON(SM400)으로 설정했습니다. 출력을 입력하세요.`;
   }else if(c.kind==='o'){
-    if(edit&&s.k!=='o')return say('접점 위치에서는 LD/AND/OR 계열로 수정합니다. 출력을 바꾸려면 출력 칸을 선택하세요.',true);
-    r.out=c.output;ST.sel={k:'o',r:s.r};
-    msg=`행 ${s.r+1} 출력을 ${cellText(ST.sel)}(으)로 설정했습니다.`+(c.usedDefaultPreset?` 설정값은 기본 K${c.output.p}입니다.`:'');
+    if(edit){
+      if(s.k!=='o')return say('접점 위치에서는 LD/AND/OR 계열로 수정합니다. 출력을 바꾸려면 출력 칸을 선택하세요.',true);
+      const oi=s.oi||0;
+      if(r.outs.length)r.outs[oi]=c.output;
+      else r.outs.push(c.output);
+      ST.sel={k:'o',r:s.r,oi:Math.min(oi,r.outs.length-1)};
+      msg=`행 ${s.r+1} 출력을 ${cellText(ST.sel)}(으)로 수정했습니다.`+(c.usedDefaultPreset?` 설정값은 기본 K${c.output.p}입니다.`:'');
+    }else{
+      if(r.outs.length>=MAX_PARALLEL_OUTS)return say(`출력은 한 행에 최대 ${MAX_PARALLEL_OUTS}개까지 병렬로 넣을 수 있습니다.`,true);
+      const at=s.k==='o'&&r.outs.length?Math.min((s.oi||0)+1,r.outs.length):r.outs.length;
+      r.outs.splice(at,0,c.output);
+      ST.sel={k:'o',r:s.r,oi:at};
+      msg=(r.outs.length>1?`행 ${s.r+1}에 출력 ${cellText(ST.sel)}을(를) 병렬로 추가했습니다.`:`행 ${s.r+1} 출력을 ${cellText(ST.sel)}(으)로 설정했습니다.`)+(c.usedDefaultPreset?` 설정값은 기본 K${c.output.p}입니다.`:'');
+    }
   }else{
     const ct=c.contact,op=c.op,label=op+' '+contactArg(ct),last=r.cols.length-1;
     const role=c.role==='AUTO'?(r.cols.length?'AND':'LD'):c.role;
@@ -752,7 +784,7 @@ function execCmd(text){
       const wholeRow=last>=1&&(s.k==='o'||s.ci===last);
       if(wholeRow){
         if(r.br.length>=4)return say('병렬 가지는 한 행에 4개까지 만들 수 있습니다.',true);
-        r.br.push({to:last,cs:[ct]});ST.sel={k:'o',r:s.r};
+        r.br.push({to:last,cs:[ct]});ST.sel={k:'o',r:s.r,oi:0};
         msg=`${label}를 지금까지의 접점 전체와 병렬로 추가했습니다.`;
       }else{
         const ci=s.k==='c'?s.ci:last;
@@ -774,8 +806,8 @@ function execCmd(text){
 }
 function addRung(at){
   if(prog.rungs.length>=MAXR)return say(`행은 최대 ${MAXR}개까지 만들 수 있습니다.`,true);
-  prog.rungs.splice(at,0,{note:'',cols:[],br:[],out:null});
-  ST.sel={k:'o',r:at};
+  prog.rungs.splice(at,0,{note:'',cols:[],br:[],outs:[]});
+  ST.sel={k:'o',r:at,oi:0};
   commit();
   if(dlg.open&&dlgMode!=='note'){configDlg('add');cmd.focus();}
   else openDlg('add');
@@ -786,55 +818,62 @@ function deleteSel(){
   const s=ST.sel;if(!s)return;
   const r=prog.rungs[s.r];if(!r)return;
   r.br=r.br||[];
-  if(s.k==='o'){r.out=null;ST.sel={k:'o',r:s.r};}
-  else if(s.k==='b'){
+  r.outs=r.outs||[];
+  if(s.k==='o'){
+    const oi=s.oi||0;
+    if(r.outs.length)r.outs.splice(oi,1);
+    ST.sel={k:'o',r:s.r,oi:Math.max(0,Math.min(oi,r.outs.length-1))};
+  }else if(s.k==='b'){
     const b=r.br[s.bi];
     if(b){
       b.cs.splice(s.ki,1);
       if(!b.cs.length){
         r.br.splice(s.bi,1);
-        ST.sel=r.cols.length?{k:'c',r:s.r,ci:Math.min(b.to,r.cols.length-1),ki:0}:{k:'o',r:s.r};
+        ST.sel=r.cols.length?{k:'c',r:s.r,ci:Math.min(b.to,r.cols.length-1),ki:0}:{k:'o',r:s.r,oi:0};
       }else ST.sel={k:'b',r:s.r,bi:s.bi,ki:Math.min(s.ki,b.cs.length-1)};
     }
   }else{
     const col=r.cols[s.ci];col.splice(s.ki,1);
     if(!col.length){r.cols.splice(s.ci,1);r.br.forEach(b=>{if(b.to>=s.ci)b.to--;});}
     if(r.cols.length){const ci=Math.min(s.ci,r.cols.length-1);ST.sel={k:'c',r:s.r,ci,ki:0};}
-    else ST.sel={k:'o',r:s.r};
+    else ST.sel={k:'o',r:s.r,oi:0};
   }
   setEdit(false);commit();say('삭제했습니다. 되돌리려면 ⌘/Ctrl+Z.');focusSelCell();
 }
 function deleteRung(){
   const s=ST.sel;if(!s)return;
   prog.rungs.splice(s.r,1);
-  ST.sel=prog.rungs.length?{k:'o',r:Math.min(s.r,prog.rungs.length-1)}:null;
+  ST.sel=prog.rungs.length?{k:'o',r:Math.min(s.r,prog.rungs.length-1),oi:0}:null;
   setEdit(false);commit();say(`행 ${s.r+1}을 삭제했습니다. 되돌리려면 ⌘/Ctrl+Z.`);focusSelCell();
 }
 function moveCursor(dir){
   let s=ST.sel;
-  if(!s){if(!prog.rungs.length)return;s={k:'o',r:0};}
+  if(!s){if(!prog.rungs.length)return;s={k:'o',r:0,oi:0};}
   const R=prog.rungs;let n=null;
-  const first=i=>R[i].cols.length?{k:'c',r:i,ci:0,ki:0}:{k:'o',r:i};
+  const first=i=>R[i].cols.length?{k:'c',r:i,ci:0,ki:0}:{k:'o',r:i,oi:0};
   const brs=(R[s.r].br||[]);
+  const outs=(R[s.r].outs||[]);
   if(s.k==='b'){
     const b=brs[s.bi];
     if(!b)return;
-    if(dir==='right')n=s.ki<b.cs.length-1?{k:'b',r:s.r,bi:s.bi,ki:s.ki+1}:{k:'o',r:s.r};
+    if(dir==='right')n=s.ki<b.cs.length-1?{k:'b',r:s.r,bi:s.bi,ki:s.ki+1}:{k:'o',r:s.r,oi:0};
     else if(dir==='left')n=s.ki>0?{k:'b',r:s.r,bi:s.bi,ki:s.ki-1}:null;
     else if(dir==='up')n=s.bi>0?{k:'b',r:s.r,bi:s.bi-1,ki:Math.min(s.ki,brs[s.bi-1].cs.length-1)}:{k:'c',r:s.r,ci:Math.min(s.ki,R[s.r].cols.length-1),ki:0};
     else if(dir==='down')n=s.bi<brs.length-1?{k:'b',r:s.r,bi:s.bi+1,ki:Math.min(s.ki,brs[s.bi+1].cs.length-1)}:(s.r<R.length-1?first(s.r+1):null);
   }else if(dir==='right'){
-    if(s.k==='c')n=s.ci<R[s.r].cols.length-1?{k:'c',r:s.r,ci:s.ci+1,ki:Math.min(s.ki,R[s.r].cols[s.ci+1].length-1)}:{k:'o',r:s.r};
+    if(s.k==='c')n=s.ci<R[s.r].cols.length-1?{k:'c',r:s.r,ci:s.ci+1,ki:Math.min(s.ki,R[s.r].cols[s.ci+1].length-1)}:{k:'o',r:s.r,oi:0};
   }else if(dir==='left'){
     if(s.k==='o'&&R[s.r].cols.length){const ci=R[s.r].cols.length-1;n={k:'c',r:s.r,ci,ki:0};}
     else if(s.k==='c'&&s.ci>0)n={k:'c',r:s.r,ci:s.ci-1,ki:Math.min(s.ki,R[s.r].cols[s.ci-1].length-1)};
   }else if(dir==='down'){
-    if(s.k==='c'&&s.ki<R[s.r].cols[s.ci].length-1)n={k:'c',r:s.r,ci:s.ci,ki:s.ki+1};
+    if(s.k==='o'&&(s.oi||0)<outs.length-1)n={k:'o',r:s.r,oi:(s.oi||0)+1};
+    else if(s.k==='c'&&s.ki<R[s.r].cols[s.ci].length-1)n={k:'c',r:s.r,ci:s.ci,ki:s.ki+1};
     else if(s.k==='c'&&brs.length)n={k:'b',r:s.r,bi:0,ki:Math.min(s.ci,brs[0].cs.length-1)};
-    else if(s.r<R.length-1)n=s.k==='o'?{k:'o',r:s.r+1}:first(s.r+1);
+    else if(s.r<R.length-1)n=s.k==='o'?{k:'o',r:s.r+1,oi:0}:first(s.r+1);
   }else if(dir==='up'){
-    if(s.k==='c'&&s.ki>0)n={k:'c',r:s.r,ci:s.ci,ki:s.ki-1};
-    else if(s.r>0)n=s.k==='o'?{k:'o',r:s.r-1}:first(s.r-1);
+    if(s.k==='o'&&(s.oi||0)>0)n={k:'o',r:s.r,oi:(s.oi||0)-1};
+    else if(s.k==='c'&&s.ki>0)n={k:'c',r:s.r,ci:s.ci,ki:s.ki-1};
+    else if(s.r>0)n=s.k==='o'?{k:'o',r:s.r-1,oi:Math.max(0,(R[s.r-1].outs||[]).length-1)}:first(s.r-1);
   }
   if(!n)return;
   ST.sel=n;applySel();focusSelCell();
@@ -899,9 +938,9 @@ document.addEventListener('keydown',e=>{
     if(e.key==='Enter'&&ST.sel){e.preventDefault();openDlg('edit');return;}
     if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();deleteSel();return;}
   }
-  if((t===document.body||onCell)&&/^Key[A-Z]$/.test(e.code)&&!e.shiftKey){
+  if((t===document.body||onCell)&&(/^Key[A-Z]$/.test(e.code)&&!e.shiftKey||['<','>','=','+','-','*','/'].includes(e.key))){
     e.preventDefault();
-    openDlg('add',e.code.slice(3));
+    openDlg('add',/^Key[A-Z]$/.test(e.code)?e.code.slice(3):e.key);
   }
 });
 
@@ -938,7 +977,7 @@ $('ilForm').addEventListener('submit',e=>{
     return;
   }
   prog=validated;
-  ST.sel=prog.rungs.length?{k:'o',r:0}:null;
+  ST.sel=prog.rungs.length?{k:'o',r:0,oi:0}:null;
   setEdit(false);
   commit(true);
   ilDlg.close();

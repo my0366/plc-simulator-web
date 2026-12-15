@@ -9,12 +9,24 @@ export type OutputType=
   |'CMP'|'CMPP'|'ZCP'|'ZCPP';
 export type Output={t:OutputType;a:string;p:number;pr?:string;args?:string[]};
 export type Branch={to:number;cs:Contact[];_v?:boolean;_in?:boolean[]};
-export type Rung={note:string;cols:Contact[][];br?:Branch[];out?:Output|null;_prev?:boolean;_e?:boolean[];_eo?:boolean[];_cond?:boolean;_ui?:any};
+export type Rung={note:string;cols:Contact[][];br?:Branch[];outs:Output[];out?:Output|null;_prev?:boolean;_e?:boolean[];_eo?:boolean[];_cond?:boolean;_ui?:any};
 export type ScanConfig={step:number;X:Record<string,string>};
 export type Program={rungs:Rung[];tags:Record<string,string>;xmode:('push'|'toggle')[];scn:ScanConfig};
-export type Selection={k:'c';r:number;ci:number;ki:number}|{k:'b';r:number;bi:number;ki:number}|{k:'o';r:number}|null;
+export type Selection={k:'c';r:number;ci:number;ki:number}|{k:'b';r:number;bi:number;ki:number}|{k:'o';r:number;oi:number}|null;
 export type RuntimeState={run:boolean;live:boolean;scans:number;t:number;X:boolean[];xs:boolean[];bits:Record<string,boolean>;regs:Record<string,number>;acc:Record<string,number>;cnt:Record<string,number>;sel:Selection;pt:number[];hold:boolean[]};
-export type Example={name:string;tags:Record<string,string>;xmode:('push'|'toggle')[];rungs:Rung[];scn:ScanConfig};
+export type Example={name:string;tags:Record<string,string>;xmode:('push'|'toggle')[];rungs:Array<Omit<Rung,'outs'>&{outs?:Output[]}>;scn:ScanConfig};
+
+export const SM_RELAYS:Record<string,string>={
+  SM400:'항상ON',
+  SM401:'항상OFF',
+  SM402:'초기1스캔',
+  SM403:'초기OFF',
+  SM410:'0.1초클럭',
+  SM411:'0.2초클럭',
+  SM412:'1초클럭',
+  SM413:'2초클럭'
+};
+export const SM_LIST=Object.keys(SM_RELAYS);
 
 export const ADDRESS_RANGES:Record<string,{min:number;max:number}>={
   X:{min:0,max:7},
@@ -51,10 +63,16 @@ export const FUNC_OUTPUT_SPEC:Record<string,{args:FuncArgKind[];altArgs?:FuncArg
   ZCP:{args:['src','src','src','bit3']},ZCPP:{args:['src','src','src','bit3'],pulse:true}
 };
 export const MAX_RUNG_COUNT=40;
+export const MAX_PARALLEL_OUTS=6;
 export const SCAN_COLUMNS=40;
+
+export function isValidSM(address:unknown):address is string{
+  return typeof address==='string'&&Object.prototype.hasOwnProperty.call(SM_RELAYS,address);
+}
 
 export function isValidAddress(address:unknown):address is string{
   if(typeof address!=='string')return false;
+  if(isValidSM(address))return true;
   const match=/^([XYMTCD])(\d+)$/.exec(address);
   if(!match)return false;
   const range=ADDRESS_RANGES[match[1]];
@@ -63,6 +81,7 @@ export function isValidAddress(address:unknown):address is string{
 }
 
 export function isValidBitAddress(address:unknown):address is string{
+  if(isValidSM(address))return true;
   return isValidAddress(address)&&address[0]!=='D';
 }
 
@@ -81,6 +100,8 @@ export function parseDigitBitDevice(operand:string):{digits:number;group:'X'|'Y'
 
 export function normalizeOperand(raw:string):string{
   const up=raw.trim().toUpperCase();
+  const sm=/^SM(\d+)$/.exec(up);
+  if(sm)return `SM${Number(sm[1])}`;
   const kBit=/^K0*([1-4])([XYM])(\d+)$/.exec(up);
   if(kBit)return `K${kBit[1]}${kBit[2]}${Number(kBit[3])}`;
   const kConst=/^K(-?\d+)$/.exec(up);
@@ -97,19 +118,19 @@ export function isValidWordSource(operand:unknown):operand is string{
   const kConst=/^K(-?\d+)$/.exec(operand);
   if(kConst){const n=Number(kConst[1]);return n>=-32768&&n<=32767;}
   if(/^H[0-9A-F]{1,4}$/.test(operand))return true;
-  if(isValidAddress(operand)&&(operand[0]==='D'||operand[0]==='T'||operand[0]==='C'))return true;
+  if(isValidAddress(operand)&&!isValidSM(operand)&&(operand[0]==='D'||operand[0]==='T'||operand[0]==='C'))return true;
   return !!parseDigitBitDevice(operand);
 }
 
 export function isValidWordDest(operand:unknown):operand is string{
   if(typeof operand!=='string')return false;
-  if(isValidAddress(operand)&&operand[0]==='D')return true;
+  if(isValidAddress(operand)&&!isValidSM(operand)&&operand[0]==='D')return true;
   const kBit=parseDigitBitDevice(operand);
   return !!kBit&&(kBit.group==='Y'||kBit.group==='M');
 }
 
 export function isValidBit3Dest(operand:unknown):operand is string{
-  if(!isValidAddress(operand))return false;
+  if(!isValidAddress(operand)||isValidSM(operand))return false;
   if(operand[0]!=='M'&&operand[0]!=='Y')return false;
   const start=Number(operand.slice(1));
   const range=ADDRESS_RANGES[operand[0]];
@@ -123,11 +144,12 @@ export function expandOperandSignals(operand:string):string[]{
     for(let i=0;i<kBit.bits;i++)out.push(kBit.group+(kBit.start+i));
     return out;
   }
-  if(isValidBitAddress(operand))return [operand];
+  if(isValidBitAddress(operand)&&!isValidSM(operand))return [operand];
   return [];
 }
 
 export function addressRangeText(group:string):string{
+  if(group==='SM')return SM_LIST.join(', ');
   const range=ADDRESS_RANGES[group];
   return range?`${group}${range.min}~${group}${range.max}`:'';
 }

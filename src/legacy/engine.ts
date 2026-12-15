@@ -16,6 +16,19 @@ export function createLadderEngine(getProgram:()=>Program,state:RuntimeState,get
   let history:{t:number;n:number;b:boolean[]}[]=[];
 
   function read(address:string):boolean{
+    if(address.startsWith('SM')){
+      switch(address){
+        case 'SM400':return true;
+        case 'SM401':return false;
+        case 'SM402':return state.scans===1;
+        case 'SM403':return state.scans>1;
+        case 'SM410':return Math.floor(state.t/50)%2===0;
+        case 'SM411':return Math.floor(state.t/100)%2===0;
+        case 'SM412':return Math.floor(state.t/500)%2===0;
+        case 'SM413':return Math.floor(state.t/1000)%2===0;
+        default:return false;
+      }
+    }
     const group=address[0],index=Number(address.slice(1));
     if(group==='X')return !!state.xs[index];
     return !!state.bits[address];
@@ -80,128 +93,131 @@ export function createLadderEngine(getProgram:()=>Program,state:RuntimeState,get
   }
 
   function applyOutput(rung:Rung,dt:number):void{
-    const output=rung.out;if(!output)return;
-    const address=output.a,condition=!!rung._cond;
-
-    const funcSpec=FUNC_OUTPUT_SPEC[output.t];
-    if(funcSpec){
-      const fire=funcSpec.pulse?(condition&&!rung._prev):condition;
-      if(funcSpec.pulse)rung._prev=condition;
-      if(!fire)return;
-      const args=output.args||[];
-      const base=output.t.endsWith('P')&&output.t!=='CMP'&&output.t!=='ZCP'
-        ?output.t.slice(0,-1)
-        :(output.t==='CMPP'?'CMP':output.t==='ZCPP'?'ZCP':output.t);
-      switch(base){
-        case 'MOV':
-          writeWord(args[1],readWord(args[0]));
-          break;
-        case 'BCD':{
-          const v=readWord(args[0]);
-          if(v>=0&&v<=9999){
-            const bcd=((Math.floor(v/1000)%10)<<12)|((Math.floor(v/100)%10)<<8)|((Math.floor(v/10)%10)<<4)|(v%10);
-            writeWord(args[1],bcd);
+    const outputs=rung.outs||[];
+    const condition=!!rung._cond;
+    const prev=!!rung._prev;
+    for(const output of outputs){
+      const address=output.a;
+      const funcSpec=FUNC_OUTPUT_SPEC[output.t];
+      if(funcSpec){
+        const fire=funcSpec.pulse?(condition&&!prev):condition;
+        if(!fire)continue;
+        const args=output.args||[];
+        const base=output.t.endsWith('P')&&output.t!=='CMP'&&output.t!=='ZCP'
+          ?output.t.slice(0,-1)
+          :(output.t==='CMPP'?'CMP':output.t==='ZCPP'?'ZCP':output.t);
+        switch(base){
+          case 'MOV':
+            writeWord(args[1],readWord(args[0]));
+            break;
+          case 'BCD':{
+            const v=readWord(args[0]);
+            if(v>=0&&v<=9999){
+              const bcd=((Math.floor(v/1000)%10)<<12)|((Math.floor(v/100)%10)<<8)|((Math.floor(v/10)%10)<<4)|(v%10);
+              writeWord(args[1],bcd);
+            }
+            break;
           }
-          break;
-        }
-        case 'BIN':{
-          const raw=readWord(args[0])&0xffff;
-          const n0=raw&0xf,n1=(raw>>4)&0xf,n2=(raw>>8)&0xf,n3=(raw>>12)&0xf;
-          if(n0<=9&&n1<=9&&n2<=9&&n3<=9){
-            writeWord(args[1],n3*1000+n2*100+n1*10+n0);
+          case 'BIN':{
+            const raw=readWord(args[0])&0xffff;
+            const n0=raw&0xf,n1=(raw>>4)&0xf,n2=(raw>>8)&0xf,n3=(raw>>12)&0xf;
+            if(n0<=9&&n1<=9&&n2<=9&&n3<=9){
+              writeWord(args[1],n3*1000+n2*100+n1*10+n0);
+            }
+            break;
           }
-          break;
-        }
-        case 'SEG':{
-          const nibble=readWord(args[0])&0xf;
-          writeWord(args[1],SEG_TABLE[nibble]);
-          break;
-        }
-        case 'INC':
-          writeWord(args[0],readWord(args[0])+1);
-          break;
-        case 'DEC':
-          writeWord(args[0],readWord(args[0])-1);
-          break;
-        case '+':
-          if(args.length===2)writeWord(args[1],readWord(args[1])+readWord(args[0]));
-          else writeWord(args[2],readWord(args[0])+readWord(args[1]));
-          break;
-        case '-':
-          if(args.length===2)writeWord(args[1],readWord(args[1])-readWord(args[0]));
-          else writeWord(args[2],readWord(args[0])-readWord(args[1]));
-          break;
-        case '*':{
-          const prod=readWord(args[0])*readWord(args[1]);
-          writeWord(args[2],prod&0xffff);
-          if(args[2][0]==='D'){
-            const next=Number(args[2].slice(1))+1;
-            if(next<=15)writeWord('D'+next,(prod>>16)&0xffff);
+          case 'SEG':{
+            const nibble=readWord(args[0])&0xf;
+            writeWord(args[1],SEG_TABLE[nibble]);
+            break;
           }
-          break;
-        }
-        case '/':{
-          const divisor=readWord(args[1]);
-          if(divisor!==0){
-            const dividend=readWord(args[0]);
-            writeWord(args[2],Math.trunc(dividend/divisor));
+          case 'INC':
+            writeWord(args[0],readWord(args[0])+1);
+            break;
+          case 'DEC':
+            writeWord(args[0],readWord(args[0])-1);
+            break;
+          case '+':
+            if(args.length===2)writeWord(args[1],readWord(args[1])+readWord(args[0]));
+            else writeWord(args[2],readWord(args[0])+readWord(args[1]));
+            break;
+          case '-':
+            if(args.length===2)writeWord(args[1],readWord(args[1])-readWord(args[0]));
+            else writeWord(args[2],readWord(args[0])-readWord(args[1]));
+            break;
+          case '*':{
+            const prod=readWord(args[0])*readWord(args[1]);
+            writeWord(args[2],prod&0xffff);
             if(args[2][0]==='D'){
               const next=Number(args[2].slice(1))+1;
-              if(next<=15)writeWord('D'+next,dividend%divisor);
+              if(next<=15)writeWord('D'+next,(prod>>16)&0xffff);
+            }
+            break;
+          }
+          case '/':{
+            const divisor=readWord(args[1]);
+            if(divisor!==0){
+              const dividend=readWord(args[0]);
+              writeWord(args[2],Math.trunc(dividend/divisor));
+              if(args[2][0]==='D'){
+                const next=Number(args[2].slice(1))+1;
+                if(next<=15)writeWord('D'+next,dividend%divisor);
+              }
+            }
+            break;
+          }
+          case 'CMP':{
+            const v1=readWord(args[0]),v2=readWord(args[1]);
+            const dst=args[2],g=dst[0],n=Number(dst.slice(1));
+            state.bits[g+n]=v1>v2;
+            state.bits[g+(n+1)]=v1===v2;
+            state.bits[g+(n+2)]=v1<v2;
+            break;
+          }
+          case 'ZCP':{
+            const v1=readWord(args[0]),v2=readWord(args[1]),vs=readWord(args[2]);
+            const dst=args[3],g=dst[0],n=Number(dst.slice(1));
+            state.bits[g+n]=vs<v1;
+            state.bits[g+(n+1)]=vs>=v1&&vs<=v2;
+            state.bits[g+(n+2)]=vs>v2;
+            break;
+          }
+        }
+        continue;
+      }
+
+      switch(output.t){
+        case 'OUT':state.bits[address]=condition;break;
+        case 'SET':if(condition)state.bits[address]=true;break;
+        case 'RST':
+          if(condition){
+            if(address[0]==='D')state.regs[address]=0;
+            else{
+              state.bits[address]=false;
+              if(address[0]==='C')state.cnt[address]=0;
+              if(address[0]==='T')state.acc[address]=0;
             }
           }
           break;
-        }
-        case 'CMP':{
-          const v1=readWord(args[0]),v2=readWord(args[1]);
-          const dst=args[2],g=dst[0],n=Number(dst.slice(1));
-          state.bits[g+n]=v1>v2;
-          state.bits[g+(n+1)]=v1===v2;
-          state.bits[g+(n+2)]=v1<v2;
+        case 'PLS':state.bits[address]=condition&&!prev;break;
+        case 'PLF':state.bits[address]=!condition&&prev;break;
+        case 'TON':{
+          const preset=output.pr?Math.max(0,readWord(output.pr)):output.p;
+          const limit=preset*100;
+          if(condition)state.acc[address]=Math.min((state.acc[address]||0)+dt,limit);
+          else state.acc[address]=0;
+          state.bits[address]=condition&&state.acc[address]>=limit;
           break;
         }
-        case 'ZCP':{
-          const v1=readWord(args[0]),v2=readWord(args[1]),vs=readWord(args[2]);
-          const dst=args[3],g=dst[0],n=Number(dst.slice(1));
-          state.bits[g+n]=vs<v1;
-          state.bits[g+(n+1)]=vs>=v1&&vs<=v2;
-          state.bits[g+(n+2)]=vs>v2;
+        case 'CTU':{
+          const preset=output.pr?Math.max(0,readWord(output.pr)):output.p;
+          if(condition&&!prev)state.cnt[address]=Math.min((state.cnt[address]||0)+1,9999);
+          state.bits[address]=(state.cnt[address]||0)>=preset;
           break;
         }
       }
-      return;
     }
-
-    switch(output.t){
-      case 'OUT':state.bits[address]=condition;break;
-      case 'SET':if(condition)state.bits[address]=true;break;
-      case 'RST':
-        if(condition){
-          if(address[0]==='D')state.regs[address]=0;
-          else{
-            state.bits[address]=false;
-            if(address[0]==='C')state.cnt[address]=0;
-            if(address[0]==='T')state.acc[address]=0;
-          }
-        }
-        break;
-      case 'PLS':state.bits[address]=condition&&!rung._prev;rung._prev=condition;break;
-      case 'PLF':state.bits[address]=!condition&&!!rung._prev;rung._prev=condition;break;
-      case 'TON':{
-        const preset=output.pr?Math.max(0,readWord(output.pr)):output.p;
-        const limit=preset*100;
-        if(condition)state.acc[address]=Math.min((state.acc[address]||0)+dt,limit);
-        else state.acc[address]=0;
-        state.bits[address]=condition&&state.acc[address]>=limit;
-        break;
-      }
-      case 'CTU':{
-        const preset=output.pr?Math.max(0,readWord(output.pr)):output.p;
-        if(condition&&!rung._prev)state.cnt[address]=Math.min((state.cnt[address]||0)+1,9999);
-        state.bits[address]=(state.cnt[address]||0)>=preset;rung._prev=condition;
-        break;
-      }
-    }
+    rung._prev=condition;
   }
 
   function sample():void{

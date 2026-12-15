@@ -6,11 +6,14 @@ import {
   isValidAddress,
   isValidBit3Dest,
   isValidBitAddress,
+  isValidSM,
   isValidWordDest,
   isValidWordSource,
+  MAX_PARALLEL_OUTS,
   MAX_RUNG_COUNT,
   normalizeOperand,
-  OUTPUT_TYPES
+  OUTPUT_TYPES,
+  SM_LIST
 } from './model';
 
 type Block={cols:Contact[][];br:Branch[]};
@@ -25,7 +28,9 @@ const OUTPUT_OPS:Record<string,OutputType>={
   OUT:'OUT',SET:'SET',RST:'RST',PLS:'PLS',PLF:'PLF',TON:'TON',CTU:'CTU'
 };
 
-const CONCAT_RE=/^(LDI|LDP|LDF|LD|ANI|ANDP|ANDF|AND|ORI|ORP|ORF|OR|OUT|SET|RST|PLS|PLF|TON|CTU)([XYMTCD]\d+|SM400)$/;
+const CONCAT_RE=/^(LDI|LDP|LDF|LD|ANI|ANDP|ANDF|AND|ORI|ORP|ORF|OR|OUT|SET|RST|PLS|PLF|TON|CTU)(SM\d+|[XYMTCD]\d+)$/;
+const CMP_CONCAT_RE=/^((?:LD|AND|OR)?(?:<>|>=|<=|=|>|<))(.+)$/;
+const ARITH_CONCAT_RE=/^([+\-*/]P?)(K-?\d+|H[0-9A-F]+|K[1-4][XYM]\d+|[XYMTCD]\d+)$/;
 const CMP_CONTACT_RE=/^(LD|AND|OR)(=|<>|>=|<=|>|<)$/;
 const CMP_OP_SET=new Set<string>(CMP_OPS);
 const ARITH_ALIAS:Record<string,string>={
@@ -35,7 +40,6 @@ const ARITH_ALIAS:Record<string,string>={
 export type ParsedCommand=
   |{err:string}
   |{err?:undefined;kind:'block';op:'ORB'|'ANB'}
-  |{err?:undefined;kind:'sm400';op:'LD'}
   |{err?:undefined;kind:'c';role:'LD'|'AND'|'OR'|'AUTO';op:string;contact:Contact}
   |{err?:undefined;kind:'o';op:string;output:Output;usedDefaultPreset?:boolean};
 
@@ -57,6 +61,14 @@ export function parseSingleCommand(text:string):ParsedCommand{
   // Support "LD >= T0 K20" as well as "LD>= T0 K20"
   if((tokens[0]==='LD'||tokens[0]==='AND'||tokens[0]==='OR')&&tokens[1]&&CMP_OP_SET.has(tokens[1])){
     tokens.splice(0,2,tokens[0]+tokens[1]);
+  }
+  // Support no-space forms like "<=K20 D0", "LD<=K20 D0", "+K5 D0", "+PK5 D0"
+  const cmpConcat=CMP_CONCAT_RE.exec(tokens[0]);
+  if(cmpConcat){
+    tokens.splice(0,1,cmpConcat[1],cmpConcat[2]);
+  }else{
+    const arithConcat=ARITH_CONCAT_RE.exec(tokens[0]);
+    if(arithConcat)tokens.splice(0,1,arithConcat[1],arithConcat[2]);
   }
 
   let op=tokens[0];
@@ -125,7 +137,7 @@ export function parseSingleCommand(text:string):ParsedCommand{
     return {kind:'o',op,output:{t:op as OutputType,a:args[args.length-1],p:0,args}};
   }
 
-  // Concatenated op + address like LDX0 or OUTY20
+  // Concatenated op + address like LDX0, LDSM400, OUTY20
   let arg1=tokens[1],arg2=tokens[2];
   const concat=CONCAT_RE.exec(op);
   if(concat&&!arg1){op=concat[1];arg1=concat[2];}
@@ -135,10 +147,13 @@ export function parseSingleCommand(text:string):ParsedCommand{
   if(contactInfo){
     if(!arg1)return {err:`${op} 뒤에 주소가 필요합니다. 예: ${op} X0`};
     if(arg2)return {err:'접점 명령어에는 설정값을 쓸 수 없습니다.'};
-    if(op==='LD'&&arg1==='SM400')return {kind:'sm400',op:'LD'};
     const addr=normalizeOperand(arg1);
+    if(/^SM\d+$/.test(addr)){
+      if(!isValidSM(addr))return {err:`${addr}는 지원하지 않는 특수 릴레이입니다. (${SM_LIST.join(', ')})`};
+      return {kind:'c',role:contactInfo.role,op,contact:{t:contactInfo.t,a:addr}};
+    }
     if(!/^[XYMTCD]\d+$/.test(addr))return {err:`“${arg1}”은 올바른 주소가 아닙니다.`};
-    if(addr[0]==='D')return {err:'데이터 레지스터(D)는 비트 접점으로 쓸 수 없습니다. LD= D0 K5처럼 비교 접점을 쓰세요.'};
+    if(addr[0]==='D')return {err:'데이터 레지스터(D)는 비트 접점으로 쓸 수 없습니다. <= K20 D0처럼 비교 접점을 쓰세요.'};
     if(!isValidBitAddress(addr))return {err:`${addr}는 범위를 벗어났습니다. ${addressRangeText(addr[0])}만 쓸 수 있습니다.`};
     return {kind:'c',role:contactInfo.role,op,contact:{t:contactInfo.t,a:addr}};
   }
@@ -148,6 +163,7 @@ export function parseSingleCommand(text:string):ParsedCommand{
   if(outBase){
     if(!arg1)return {err:`${op} 뒤에 주소가 필요합니다. 예: ${op} Y20`};
     const addr=normalizeOperand(arg1);
+    if(/^SM\d+$/.test(addr))return {err:'특수 릴레이(SM)는 읽기 전용 접점이므로 출력할 수 없습니다.'};
     if(!/^[XYMTCD]\d+$/.test(addr))return {err:`“${arg1}”은 올바른 주소가 아닙니다.`};
     if(!isValidAddress(addr))return {err:`${addr}는 범위를 벗어났습니다. ${addressRangeText(addr[0])}만 쓸 수 있습니다.`};
     let outType:OutputType=outBase;
@@ -162,7 +178,7 @@ export function parseSingleCommand(text:string):ParsedCommand{
     if(arg2){
       if(outType!=='TON'&&outType!=='CTU')return {err:'설정값(K/D)은 타이머(T)와 카운터(C)에만 쓸 수 있습니다.'};
       const norm2=normalizeOperand(arg2);
-      if(isValidAddress(norm2)&&norm2[0]==='D'){
+      if(isValidAddress(norm2)&&!isValidSM(norm2)&&norm2[0]==='D'){
         presetReg=norm2;
       }else{
         const mk=/^K?(\d+)$/.exec(arg2);
@@ -178,7 +194,7 @@ export function parseSingleCommand(text:string):ParsedCommand{
     return {kind:'o',op,output,usedDefaultPreset};
   }
 
-  return {err:`“${op}”는 알 수 없는 명령어입니다. LD/AND/OR 계열, 비교(LD= 등), OUT/SET/RST/PLS/PLF, MOV/BCD/BIN/SEG/INC/DEC/ADD/SUB/CMP/ZCP를 쓸 수 있습니다.`};
+  return {err:`“${op}”는 알 수 없는 명령어입니다. LD/AND/OR 계열, 비교(<= K30 T0 등), OUT/SET/RST/PLS/PLF, +/-/*///MOV/BCD/BIN/SEG/INC/DEC/CMP/ZCP를 쓸 수 있습니다.`};
 }
 
 export type ParseILResult={rungs:Rung[];error?:undefined}|{rungs?:undefined;error:string};
@@ -243,12 +259,6 @@ export function parseInstructionList(text:string):ParseILResult{
       continue;
     }
 
-    if(parsed.kind==='sm400'){
-      if(hasOutput){stack=[];hasOutput=false;}
-      stack.push({cols:[],br:[]});
-      continue;
-    }
-
     if(parsed.kind==='c'){
       const ct=parsed.contact;
       const role=parsed.role==='AUTO'?(hasOutput||!stack.length?'LD':'AND'):parsed.role;
@@ -276,21 +286,25 @@ export function parseInstructionList(text:string):ParseILResult{
       continue;
     }
 
-    // Output
+    // Output (consecutive outputs under the same condition become parallel outputs on one rung)
     if(!stack.length)return fail(lineNo,rawLine,'출력 명령어 앞에 LD 계열 접점(또는 LD SM400)이 필요합니다.');
     if(stack.length>1)return fail(lineNo,rawLine,'출력 전에 열려 있는 블록이 있습니다. ORB 또는 ANB를 확인하세요.');
-    if(rungs.length>=MAX_RUNG_COUNT)return fail(lineNo,rawLine,`행은 최대 ${MAX_RUNG_COUNT}개까지 만들 수 있습니다.`);
-    const cloned=cloneBlock(stack[0]);
-    rungs.push({note:pendingNote,cols:cloned.cols,br:cloned.br,out:parsed.output});
-    pendingNote='';
-    hasOutput=true;
+    if(hasOutput&&rungs.length&&rungs[rungs.length-1].outs.length<MAX_PARALLEL_OUTS){
+      rungs[rungs.length-1].outs.push(parsed.output);
+    }else{
+      if(rungs.length>=MAX_RUNG_COUNT)return fail(lineNo,rawLine,`행은 최대 ${MAX_RUNG_COUNT}개까지 만들 수 있습니다.`);
+      const cloned=cloneBlock(stack[0]);
+      rungs.push({note:pendingNote,cols:cloned.cols,br:cloned.br,outs:[parsed.output]});
+      pendingNote='';
+      hasOutput=true;
+    }
   }
 
   if(!hasOutput&&stack.length>0){
     if(stack.length>1)return {error:'열려 있는 블록이 닫히지 않았습니다. ORB 또는 ANB를 확인하세요.'};
     if(rungs.length>=MAX_RUNG_COUNT)return {error:`행은 최대 ${MAX_RUNG_COUNT}개까지 만들 수 있습니다.`};
     const cloned=cloneBlock(stack[0]);
-    rungs.push({note:pendingNote,cols:cloned.cols,br:cloned.br,out:null});
+    rungs.push({note:pendingNote,cols:cloned.cols,br:cloned.br,outs:[]});
   }
 
   if(!rungs.length)return {error:'변환할 명령어가 없습니다. 예: LD X0 / OUT Y20'};

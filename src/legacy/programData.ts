@@ -5,8 +5,10 @@ import {
   isValidAddress,
   isValidBit3Dest,
   isValidBitAddress,
+  isValidSM,
   isValidWordDest,
   isValidWordSource,
+  MAX_PARALLEL_OUTS,
   MAX_RUNG_COUNT,
   OUTPUT_TYPES,
   SCAN_COLUMNS
@@ -44,10 +46,10 @@ function validateOutput(candidate:any):Output|null{
     }
     return {t:candidate.t as OutputType,a:args[args.length-1],p:0,args};
   }
-  if(!OUTPUT_TYPES[candidate.t]||!isValidAddress(candidate.a)||!OUTPUT_TYPES[candidate.t].includes(candidate.a[0]))return null;
+  if(!OUTPUT_TYPES[candidate.t]||isValidSM(candidate.a)||!isValidAddress(candidate.a)||!OUTPUT_TYPES[candidate.t].includes(candidate.a[0]))return null;
   const out:Output={t:candidate.t as OutputType,a:candidate.a,p:Math.max(0,Math.min(36000,parseInt(candidate.p,10)||0))};
   if((out.t==='TON'||out.t==='CTU')&&candidate.pr){
-    if(!isValidAddress(candidate.pr)||candidate.pr[0]!=='D')return null;
+    if(isValidSM(candidate.pr)||!isValidAddress(candidate.pr)||candidate.pr[0]!=='D')return null;
     out.pr=candidate.pr;
   }
   return out;
@@ -84,12 +86,20 @@ export function validateProgram(value:any):Program|null{
         branches.push({to:Math.max(0,Math.min(columns.length-1,parseInt(branch.to,10)||0)),cs:contacts});
       }
     }
-    let output:Output|null=null;
-    if(source.out){
-      output=validateOutput(source.out);
-      if(!output)return null;
+    const outs:Output[]=[];
+    if(Array.isArray(source.outs)){
+      if(source.outs.length>MAX_PARALLEL_OUTS)return null;
+      for(const candidate of source.outs){
+        const valid=validateOutput(candidate);
+        if(!valid)return null;
+        outs.push(valid);
+      }
+    }else if(source.out){
+      const valid=validateOutput(source.out);
+      if(!valid)return null;
+      outs.push(valid);
     }
-    rungs.push({note:String(source.note||'').slice(0,60),cols:columns,br:branches,out:output} as Rung);
+    rungs.push({note:String(source.note||'').slice(0,60),cols:columns,br:branches,outs} as Rung);
   }
   const tags:Record<string,string>={};
   if(value.tags&&typeof value.tags==='object')for(const address in value.tags)if(isValidAddress(address))tags[address]=String(value.tags[address]).slice(0,8);

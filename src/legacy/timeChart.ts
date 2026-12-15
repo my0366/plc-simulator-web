@@ -75,24 +75,24 @@ export function createTimeChart({getProgram,getSignals,setSignals,state,runScan,
       if(c.t==='CMP'){
         if(c.s1)expandOperandSignals(c.s1).forEach(s=>signals.add(s));
         if(c.s2)expandOperandSignals(c.s2).forEach(s=>signals.add(s));
-      }else if(c.a){
+      }else if(c.a&&!c.a.startsWith('SM')){
         signals.add(c.a);
       }
     };
     getProgram().rungs.forEach(rung=>{
       rung.cols.forEach(column=>column.forEach(addContact));
       (rung.br||[]).forEach(branch=>branch.cs.forEach(addContact));
-      if(rung.out){
-        if(rung.out.args){
-          rung.out.args.forEach(arg=>{
+      for(const out of (rung.outs||[])){
+        if(out.args){
+          out.args.forEach(arg=>{
             expandOperandSignals(arg).forEach(s=>signals.add(s));
           });
-          if((rung.out.t==='CMP'||rung.out.t==='CMPP'||rung.out.t==='ZCP'||rung.out.t==='ZCPP')&&isValidBit3Dest(rung.out.a)){
-            const g=rung.out.a[0],n=Number(rung.out.a.slice(1));
+          if((out.t==='CMP'||out.t==='CMPP'||out.t==='ZCP'||out.t==='ZCPP')&&isValidBit3Dest(out.a)){
+            const g=out.a[0],n=Number(out.a.slice(1));
             signals.add(g+n);signals.add(g+(n+1));signals.add(g+(n+2));
           }
-        }else if(rung.out.a&&rung.out.a[0]!=='D'){
-          signals.add(rung.out.a);
+        }else if(out.a&&out.a[0]!=='D'){
+          signals.add(out.a);
         }
       }
     });
